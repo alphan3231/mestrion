@@ -104,6 +104,8 @@ mestrion completion powershell | Out-String | Invoke-Expression
 
 Os scripts de completion atendem `mestrion` e `msn`. A seleção do agente segue: `--agent`/`-a`, `MESTRION_AGENT`, último agente usado com sucesso em `~/.config/mestrion/config.json` e, por fim, primeiro agente instalado na ordem de preferência. Veja [como configurar](docs/keybindings.md#shell-completion).
 
+Execute `mestrion update` para consultar a última release no GitHub e receber instruções de instalação. A chamada de rede só ocorre quando solicitada; o comando não substitui automaticamente o binário em execução.
+
 ## Detalhes e segurança
 
 Consulte [backup e restauração](docs/backup.md), [skills](docs/skills.md), [atalhos e completion](docs/keybindings.md) e [segurança e privacidade](docs/security.md).

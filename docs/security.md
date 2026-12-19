@@ -12,6 +12,8 @@ Use `backup --encrypt` for an age passphrase or `backup --recipient <age-public-
 
 Backup and restore operate on local files. Mestrion does not upload archives, configuration, or session history. The TUI sends user prompts to whichever agent CLI the user selected; that agent may communicate with its provider according to its own behavior and configuration. If the user confirms context transfer while switching agents, the exact previewed summary is sent as the first message to the newly selected agent and may contain sensitive conversation details.
 
+The explicit `mestrion update` command contacts GitHub to read the latest release tag and prints installer guidance. No update check runs at startup, and this request does not include backup or conversation data.
+
 ## Restore validation
 
 The archive manifest is versioned. Restore rejects unexpected paths, traversal, duplicate file entries, unsupported entry types, and symlinks whose targets escape the destination home. Existing paths are left untouched unless `--force` is explicitly supplied. Review archives from untrusted sources and use `--dry-run` before restoring them.
