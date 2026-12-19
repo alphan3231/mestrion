@@ -54,9 +54,11 @@ Those tools are useful and flexible. Mestrion's difference is applying agent-awa
 
 The Bubble Tea TUI provides a shared ACP session, model and mode selection, skills, a command palette, session resume, permission prompts, and usage status. Switch agents at runtime with `Ctrl+G` or `/agent`; the active agent, model, and mode stay visible. A new session starts on the selected agent, and optional context transfer is off by default and previewed before sending.
 
-![Mestrion terminal UI demo](docs/media/demo-tui.gif)
+![Mestrion terminal UI demo at a medium terminal size](docs/media/demo-tui.gif)
 
-Screenshots and demo sources live in [`docs/media/`](docs/media/).
+![Mestrion terminal UI demo at a compact terminal size](docs/media/demo-tui-compact.gif)
+
+Demo sources and generated GIFs live in [`docs/media/`](docs/media/).
 
 ## Cheat sheet
 

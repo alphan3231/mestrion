@@ -34,16 +34,20 @@ demos: build build-fakeagent ## Gera os GIFs de demonstração usando VHS e o ag
 	@command -v vhs >/dev/null 2>&1 || { echo "VHS is required; install https://github.com/charmbracelet/vhs"; exit 1; }
 	@set -eu; demo_dir=$$(mktemp -d "$${TMPDIR:-/tmp}/mestrion-demos.XXXXXX"); \
 	trap 'rm -rf "$$demo_dir"' EXIT; \
-	mkdir -p "$$demo_dir/bin" "$$demo_dir/home"; \
-	cp -R testdata/demo-home/. "$$demo_dir/home/"; \
+	mkdir -p "$$demo_dir/bin" "$$demo_dir/home-backup" "$$demo_dir/home-tui" "$$demo_dir/home-compact"; \
+	cp -R testdata/demo-home/. "$$demo_dir/home-backup/"; \
+	cp -R testdata/demo-home/. "$$demo_dir/home-tui/"; \
+	cp -R testdata/demo-home/. "$$demo_dir/home-compact/"; \
 	ln -s "$(CURDIR)/$(BIN)" "$$demo_dir/bin/msn"; \
 	for bin in claude-agent-acp codex-acp agy opencode copilot; do \
 		ln -s "$(CURDIR)/$(BIN_DIR)/fakeagent" "$$demo_dir/bin/$$bin"; \
 	done; \
-	PATH="$$demo_dir/bin:$$PATH" HOME="$$demo_dir/home" MESTRION_AGENT=claude MESTRION_LANG=en \
+	PATH="$$demo_dir/bin:$$PATH" HOME="$$demo_dir/home-backup" MESTRION_AGENT=claude MESTRION_LANG=en MESTRION_NO_UPDATE=1 \
 		vhs docs/media/tapes/demo-backup.tape; \
-	PATH="$$demo_dir/bin:$$PATH" HOME="$$demo_dir/home" MESTRION_AGENT=claude MESTRION_LANG=en \
-		vhs docs/media/tapes/demo-tui.tape
+	PATH="$$demo_dir/bin:$$PATH" HOME="$$demo_dir/home-tui" MESTRION_AGENT=claude MESTRION_LANG=en MESTRION_NO_UPDATE=1 \
+		vhs docs/media/tapes/demo-tui.tape; \
+	PATH="$$demo_dir/bin:$$PATH" HOME="$$demo_dir/home-compact" MESTRION_AGENT=claude MESTRION_LANG=en MESTRION_NO_UPDATE=1 \
+		vhs docs/media/tapes/demo-tui-compact.tape
 
 run: build ## Executa o binário (use ARGS="..." para passar flags)
 	$(BIN) $(ARGS)
