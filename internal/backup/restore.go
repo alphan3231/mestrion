@@ -12,6 +12,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/winstonajr/mestrion/internal/i18n"
 )
 
 // RestoreOptions configures a restore.
@@ -40,14 +42,14 @@ type archiveEntry struct {
 // Restore extracts a backup archive into the destination home.
 func Restore(opts RestoreOptions) (RestoreResult, error) {
 	if opts.Home == "" {
-		return RestoreResult{}, errors.New("restore: home de destino não informado")
+		return RestoreResult{}, errors.New(i18n.T("restore: destination home not provided", "restore: home de destino não informado"))
 	}
 	if opts.Archive == "" {
-		return RestoreResult{}, errors.New("restore: arquivo de backup não informado")
+		return RestoreResult{}, errors.New(i18n.T("restore: backup file not provided", "restore: arquivo de backup não informado"))
 	}
 	home, err := filepath.Abs(opts.Home)
 	if err != nil {
-		return RestoreResult{}, fmt.Errorf("restore: destino: %w", err)
+		return RestoreResult{}, fmt.Errorf(i18n.T("restore: destination: %w", "restore: destino: %w"), err)
 	}
 
 	manifest, entries, err := scanArchive(opts.Archive)
@@ -63,7 +65,7 @@ func Restore(opts RestoreOptions) (RestoreResult, error) {
 			continue
 		}
 		if err != nil {
-			return res, fmt.Errorf("restore: verificar %s: %w", e.rel, err)
+			return res, fmt.Errorf(i18n.T("restore: check %s: %w", "restore: verificar %s: %w"), e.rel, err)
 		}
 		if e.typ == tar.TypeDir {
 			if !fi.IsDir() {
@@ -74,7 +76,7 @@ func Restore(opts RestoreOptions) (RestoreResult, error) {
 		res.Conflicts = append(res.Conflicts, e.rel)
 	}
 	if len(res.Conflicts) > 0 && !opts.Force {
-		return res, fmt.Errorf("restore: %d caminho(s) já existem em %s (use --force para sobrescrever)", len(res.Conflicts), home)
+		return res, fmt.Errorf(i18n.T("restore: %d path(s) already exist in %s (use --force to overwrite)", "restore: %d caminho(s) já existem em %s (use --force para sobrescrever)"), len(res.Conflicts), home)
 	}
 
 	for _, e := range entries {
@@ -107,7 +109,7 @@ func Restore(opts RestoreOptions) (RestoreResult, error) {
 			break
 		}
 		if err != nil {
-			return res, fmt.Errorf("restore: ler %s: %w", opts.Archive, err)
+			return res, fmt.Errorf(i18n.T("restore: read %s: %w", "restore: ler %s: %w"), opts.Archive, err)
 		}
 		if hdr.Name == ManifestName {
 			continue
@@ -118,29 +120,29 @@ func Restore(opts RestoreOptions) (RestoreResult, error) {
 		}
 		dst := filepath.Join(home, filepath.FromSlash(rel))
 		if !withinDir(home, dst) {
-			return res, fmt.Errorf("restore: caminho inválido %q", hdr.Name)
+			return res, fmt.Errorf(i18n.T("restore: invalid path %q", "restore: caminho inválido %q"), hdr.Name)
 		}
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
 			if err := restoreDir(dst, hdr, opts.Force); err != nil {
-				return res, fmt.Errorf("restore: diretório %s: %w", rel, err)
+				return res, fmt.Errorf(i18n.T("restore: directory %s: %w", "restore: diretório %s: %w"), rel, err)
 			}
 		case tar.TypeSymlink:
 			if err := validateLink(rel, hdr.Linkname); err != nil {
 				return res, err
 			}
 			if err := restoreSymlink(dst, hdr.Linkname, opts.Force); err != nil {
-				return res, fmt.Errorf("restore: symlink %s: %w", rel, err)
+				return res, fmt.Errorf(i18n.T("restore: symlink %s: %w", "restore: symlink %s: %w"), rel, err)
 			}
 		case tar.TypeReg:
 			if err := restoreFile(dst, hdr, tr, opts.Force); err != nil {
-				return res, fmt.Errorf("restore: arquivo %s: %w", rel, err)
+				return res, fmt.Errorf(i18n.T("restore: file %s: %w", "restore: arquivo %s: %w"), rel, err)
 			}
 			res.Files++
 			res.Bytes += hdr.Size
 		default:
-			return res, fmt.Errorf("restore: tipo de entrada não suportado em %q", hdr.Name)
+			return res, fmt.Errorf(i18n.T("restore: unsupported entry type in %q", "restore: tipo de entrada não suportado em %q"), hdr.Name)
 		}
 	}
 	return res, nil
@@ -164,24 +166,24 @@ func scanArchive(file string) (Manifest, []archiveEntry, error) {
 			break
 		}
 		if err != nil {
-			return Manifest{}, nil, fmt.Errorf("restore: ler %s: %w", file, err)
+			return Manifest{}, nil, fmt.Errorf(i18n.T("restore: read %s: %w", "restore: ler %s: %w"), file, err)
 		}
 		if hdr.Name == ManifestName {
 			if hdr.Typeflag != tar.TypeReg {
-				return Manifest{}, nil, errors.New("restore: manifesto inválido")
+				return Manifest{}, nil, errors.New(i18n.T("restore: invalid manifest", "restore: manifesto inválido"))
 			}
 			if hdr.Size > 1<<20 {
-				return Manifest{}, nil, errors.New("restore: manifesto grande demais")
+				return Manifest{}, nil, errors.New(i18n.T("restore: manifest too large", "restore: manifesto grande demais"))
 			}
 			b, err := io.ReadAll(io.LimitReader(tr, 1<<20))
 			if err != nil {
-				return Manifest{}, nil, fmt.Errorf("restore: manifesto: %w", err)
+				return Manifest{}, nil, fmt.Errorf(i18n.T("restore: manifest: %w", "restore: manifesto: %w"), err)
 			}
 			if err := json.Unmarshal(b, &manifest); err != nil {
-				return Manifest{}, nil, fmt.Errorf("restore: manifesto: %w", err)
+				return Manifest{}, nil, fmt.Errorf(i18n.T("restore: manifest: %w", "restore: manifesto: %w"), err)
 			}
 			if manifest.Format != Format {
-				return Manifest{}, nil, fmt.Errorf("restore: formato não suportado %q (esperado %q)", manifest.Format, Format)
+				return Manifest{}, nil, fmt.Errorf(i18n.T("restore: unsupported format %q (expected %q)", "restore: formato não suportado %q (esperado %q)"), manifest.Format, Format)
 			}
 			foundManifest = true
 			continue
@@ -197,18 +199,18 @@ func scanArchive(file string) (Manifest, []archiveEntry, error) {
 				return Manifest{}, nil, err
 			}
 		default:
-			return Manifest{}, nil, fmt.Errorf("restore: tipo de entrada não suportado em %q", hdr.Name)
+			return Manifest{}, nil, fmt.Errorf(i18n.T("restore: unsupported entry type in %q", "restore: tipo de entrada não suportado em %q"), hdr.Name)
 		}
 		if hdr.Typeflag != tar.TypeDir {
 			if seen[rel] {
-				return Manifest{}, nil, fmt.Errorf("restore: entrada duplicada %q", rel)
+				return Manifest{}, nil, fmt.Errorf(i18n.T("restore: duplicate entry %q", "restore: entrada duplicada %q"), rel)
 			}
 			seen[rel] = true
 		}
 		entries = append(entries, archiveEntry{rel: rel, typ: hdr.Typeflag})
 	}
 	if !foundManifest {
-		return Manifest{}, nil, errors.New("restore: arquivo não é um backup do mestrion (manifesto ausente)")
+		return Manifest{}, nil, errors.New(i18n.T("restore: file is not a mestrion backup (missing manifest)", "restore: arquivo não é um backup do mestrion (manifesto ausente)"))
 	}
 	return manifest, entries, nil
 }
@@ -232,24 +234,24 @@ func openTar(file string) (*os.File, *gzip.Reader, *tar.Reader, func(), error) {
 
 func cleanArchiveName(name string) (string, error) {
 	if !strings.HasPrefix(name, payloadPrefix) {
-		return "", fmt.Errorf("restore: entrada inesperada %q", name)
+		return "", fmt.Errorf(i18n.T("restore: unexpected entry %q", "restore: entrada inesperada %q"), name)
 	}
 	rel := strings.TrimPrefix(name, payloadPrefix)
 	rel = strings.TrimSuffix(rel, "/")
 	rel = path.Clean(rel)
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") || strings.ContainsRune(rel, 0) {
-		return "", fmt.Errorf("restore: caminho inválido %q", name)
+		return "", fmt.Errorf(i18n.T("restore: invalid path %q", "restore: caminho inválido %q"), name)
 	}
 	return rel, nil
 }
 
 func validateLink(rel, link string) error {
 	if link == "" || strings.HasPrefix(link, "/") || strings.ContainsRune(link, 0) {
-		return fmt.Errorf("restore: symlink inválido em %q", rel)
+		return fmt.Errorf(i18n.T("restore: invalid symlink in %q", "restore: symlink inválido em %q"), rel)
 	}
 	resolved := path.Clean(path.Join(path.Dir(rel), link))
 	if resolved == ".." || strings.HasPrefix(resolved, "../") {
-		return fmt.Errorf("restore: symlink %q aponta para fora do home", rel)
+		return fmt.Errorf(i18n.T("restore: symlink %q points outside home", "restore: symlink %q aponta para fora do home"), rel)
 	}
 	return nil
 }
@@ -270,7 +272,7 @@ func restoreDir(dst string, hdr *tar.Header, force bool) error {
 	if fi, err := os.Lstat(dst); err == nil {
 		if !fi.IsDir() {
 			if !force {
-				return errors.New("já existe e não é diretório")
+				return errors.New(i18n.T("already exists and is not a directory", "já existe e não é diretório"))
 			}
 			if err := os.Remove(dst); err != nil {
 				return err
@@ -295,10 +297,10 @@ func restoreSymlink(dst, link string, force bool) error {
 	}
 	if fi, err := os.Lstat(dst); err == nil {
 		if !force {
-			return errors.New("já existe")
+			return errors.New(i18n.T("already exists", "já existe"))
 		}
 		if fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
-			return errors.New("existe um diretório nesse caminho")
+			return errors.New(i18n.T("a directory exists at this path", "existe um diretório nesse caminho"))
 		}
 		if err := os.Remove(dst); err != nil {
 			return err

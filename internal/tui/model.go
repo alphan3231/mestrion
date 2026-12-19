@@ -83,7 +83,7 @@ type Model struct {
 
 func New(profile agent.Profile, client *acp.Client, opts Options, all []skills.Skill, presets *skills.Presets) *Model {
 	ta := textarea.New()
-	ta.Placeholder = "Descreva a tarefa ou digite / para comandos e skills."
+	ta.Placeholder = tr("Describe the task or type / for commands and skills.", "Descreva a tarefa ou digite / para comandos e skills.")
 	ta.ShowLineNumbers = false
 	ta.SetPromptFunc(2, func(lineIdx int) string {
 		if lineIdx == 0 {

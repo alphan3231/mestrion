@@ -15,6 +15,7 @@ import (
 
 	"github.com/winstonajr/mestrion/internal/acp"
 	"github.com/winstonajr/mestrion/internal/agent"
+	"github.com/winstonajr/mestrion/internal/i18n"
 	"github.com/winstonajr/mestrion/internal/skills"
 	"github.com/winstonajr/mestrion/internal/tui"
 )
@@ -55,7 +56,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	if cfg.TUI.Preset != "" && presets.Get(cfg.TUI.Preset) == nil {
-		return fmt.Errorf("preset %q não existe (existentes: %s)", cfg.TUI.Preset, strings.Join(presets.Names(), ", "))
+		return fmt.Errorf(i18n.T("preset %q does not exist (available: %s)", "preset %q não existe (existentes: %s)"), cfg.TUI.Preset, strings.Join(presets.Names(), ", "))
 	}
 
 	bin := cfg.Profile.Bin
@@ -71,7 +72,7 @@ func Run(ctx context.Context, cfg Config) error {
 	initCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := client.Initialize(initCtx); err != nil {
-		return fmt.Errorf("handshake com %s: %w", cfg.Profile.Name, err)
+		return fmt.Errorf(i18n.T("handshake with %s: %w", "handshake com %s: %w"), cfg.Profile.Name, err)
 	}
 
 	opts := cfg.TUI
@@ -80,7 +81,7 @@ func Run(ctx context.Context, cfg Config) error {
 	opts.SkipPermissions = cfg.SkipPermissions
 	prog := tea.NewProgram(tui.New(cfg.Profile, client, opts, all, presets), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if _, err := prog.Run(); err != nil {
-		return fmt.Errorf("interface: %w", err)
+		return fmt.Errorf(i18n.T("interface: %w", "interface: %w"), err)
 	}
 	return nil
 }

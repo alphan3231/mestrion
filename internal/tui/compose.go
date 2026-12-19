@@ -59,7 +59,7 @@ func (m *Model) runLocalCommand(raw string) (tea.Cmd, bool) {
 		return nil, false
 	}
 	for _, a := range m.actions() {
-		if a.slash == name {
+		if a.slash == name || (a.slash == "model" && name == "modelo") {
 			m.input.Reset()
 			m.sugg = nil
 			m.layout()
@@ -78,11 +78,11 @@ func (m *Model) submit() tea.Cmd {
 		return nil
 	}
 	if m.busy {
-		m.flash("O agente ainda está trabalhando. Aperte esc para cancelar o turno.")
+		m.flash(tr("The agent is still working. Press esc to cancel the turn.", "O agente ainda está trabalhando. Aperte esc para cancelar o turno."))
 		return nil
 	}
 	if m.sessionID == "" {
-		m.flash("A sessão ainda está abrindo.")
+		m.flash(tr("The session is still opening.", "A sessão ainda está abrindo."))
 		return nil
 	}
 	text, inline := m.extractSkills(raw)
@@ -103,7 +103,7 @@ func (m *Model) submit() tea.Cmd {
 		return nil
 	}
 	if text == "" {
-		text = "Skills carregadas. Aguarde minha próxima instrução."
+		text = tr("Skills loaded. Wait for my next instruction.", "Skills carregadas. Aguarde minha próxima instrução.")
 	}
 	blocks = append(blocks, acp.TextBlock(text))
 	for _, s := range attach {

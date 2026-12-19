@@ -19,7 +19,7 @@ Interface de terminal (TUI) para comandar os cinco agentes de código mais usado
 - **Fluxo de trabalho no terminal**: interface Bubble Tea com renderização Markdown, pensamentos e saídas de ferramentas recolhíveis, rolagem por mouse/teclado, paleta de comandos com busca aproximada (`Ctrl+K`), comandos slash e atualizações de uso/status em tempo real.
 - **Seguro por padrão**: os arquivos de backup usam manifesto versionado, rejeitam path traversal e symlinks que escapam do diretório home, recusam sobrescrever na restauração sem `--force` e oferecem simulação com `--dry-run`.
 
-Os rótulos da interface e as mensagens da CLI estão atualmente em português do Brasil.
+A interface usa inglês por padrão e também oferece português do Brasil. Escolha com `--lang en` ou `--lang pt-BR`; `MESTRION_LANG` e o locale do sistema também são detectados.
 
 ## Agentes Suportados
 
@@ -113,6 +113,7 @@ mestrion --preset backend                   # anexa um preset de skills à prime
 mestrion --dangerously-skip-permissions      # aprova pedidos de permissão automaticamente
 mestrion --list-skills                      # lista as skills encontradas e sai
 mestrion --version
+mestrion --lang pt-BR
 ```
 
 ### Opções da CLI
@@ -130,6 +131,7 @@ mestrion --version
 | `--dangerously-skip-permissions` | Aprova pedidos de permissão automaticamente e ativa o modo nativo de dispensa onde houver suporte |
 | `--list-skills` | Lista as skills encontradas e sai |
 | `--version` | Mostra a versão e sai |
+| `--lang <locale>` | Define o idioma da interface: `en` ou `pt-BR` |
 | `-h`, `--help` | Mostra o uso e os agentes disponíveis |
 
 ## Backup e Restauração

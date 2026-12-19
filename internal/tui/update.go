@@ -31,13 +31,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case msg.err != nil:
 			m.failed = true
-			m.tr.error("Erro no turno: " + msg.err.Error())
+			m.tr.error(tr("Turn error: ", "Erro no turno: ") + msg.err.Error())
 		case msg.res.StopReason == "cancelled":
-			m.tr.info("Turno cancelado.")
+			m.tr.info(tr("Turn cancelled.", "Turno cancelado."))
 		default:
 			m.doneUntil = time.Now().Add(3 * time.Second)
 			if msg.res.StopReason != "" && msg.res.StopReason != "end_turn" {
-				m.tr.info("Turno encerrado: " + msg.res.StopReason)
+				m.tr.info(tr("Turn ended: ", "Turno encerrado: ") + msg.res.StopReason)
 			}
 		}
 		m.notice = ""
@@ -90,7 +90,7 @@ func (m *Model) handleEvent(ev acp.Event) {
 	case acp.ExitEvent:
 		m.busy = false
 		m.failed = true
-		text := "O agente " + m.profile.Name + " encerrou a conexão."
+		text := trf("Agent %s closed the connection.", "O agente %s encerrou a conexão.", m.profile.Name)
 		if ev.Err != nil {
 			text += " " + ev.Err.Error()
 		}
@@ -124,7 +124,7 @@ func (m *Model) autoApprove(ev acp.PermissionEvent) {
 		err = m.client.SelectPermission(ev.ID, id)
 	}
 	if err != nil {
-		m.tr.error("Falha ao aprovar permissão: " + err.Error())
+		m.tr.error(tr("Failed to approve permission: ", "Falha ao aprovar permissão: ") + err.Error())
 	}
 }
 
@@ -268,7 +268,7 @@ func (m *Model) handleCtrlC() (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	m.quitArm = true
-	m.notice = "Pressione ctrl+c de novo para sair."
+	m.notice = tr("Press ctrl+c again to quit.", "Pressione ctrl+c de novo para sair.")
 	return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return quitResetMsg{} })
 }
 
@@ -282,9 +282,9 @@ func (m *Model) cancelTurn() {
 		return
 	}
 	if err := m.client.Cancel(m.sessionID); err != nil {
-		m.tr.error("Falha ao cancelar: " + err.Error())
+		m.tr.error(tr("Failed to cancel: ", "Falha ao cancelar: ") + err.Error())
 	}
-	m.notice = "Cancelando…"
+	m.notice = tr("Cancelling…", "Cancelando…")
 }
 
 func (m *Model) cycleMode() tea.Cmd {
@@ -297,7 +297,7 @@ func (m *Model) cycleMode() tea.Cmd {
 			next = m.modes[(i+1)%len(m.modes)].ID
 		}
 	}
-	m.flash("Modo: " + m.modeLabel(next))
+	m.flash(tr("Mode: ", "Modo: ") + m.modeLabel(next))
 	return m.setMode(next)
 }
 

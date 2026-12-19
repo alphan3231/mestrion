@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/winstonajr/mestrion/internal/agent"
+	"github.com/winstonajr/mestrion/internal/i18n"
 	"github.com/winstonajr/mestrion/internal/version"
 )
 
@@ -91,22 +92,22 @@ type planItem struct {
 // Create writes a tar.gz archive with the selected agents' state.
 func Create(opts Options) (Result, error) {
 	if opts.Home == "" {
-		return Result{}, errors.New("backup: home não informado")
+		return Result{}, errors.New(i18n.T("backup: home not provided", "backup: home não informado"))
 	}
 	if opts.Output == "" {
-		return Result{}, errors.New("backup: arquivo de saída não informado")
+		return Result{}, errors.New(i18n.T("backup: output file not provided", "backup: arquivo de saída não informado"))
 	}
 	if len(opts.Agents) == 0 {
-		return Result{}, errors.New("backup: nenhum agente selecionado")
+		return Result{}, errors.New(i18n.T("backup: no agents selected", "backup: nenhum agente selecionado"))
 	}
 	home, err := filepath.Abs(opts.Home)
 	if err != nil {
-		return Result{}, fmt.Errorf("backup: home: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: home: %w", "backup: home: %w"), err)
 	}
 
 	tmpDir, err := os.MkdirTemp("", "mestrion-backup-*")
 	if err != nil {
-		return Result{}, fmt.Errorf("backup: temporário: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: temp dir: %w", "backup: temporário: %w"), err)
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -134,7 +135,7 @@ func Create(opts Options) (Result, error) {
 	}
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return Result{}, fmt.Errorf("backup: manifesto: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: manifest: %w", "backup: manifesto: %w"), err)
 	}
 
 	flags := os.O_CREATE | os.O_WRONLY
@@ -145,7 +146,7 @@ func Create(opts Options) (Result, error) {
 	}
 	f, err := os.OpenFile(opts.Output, flags, 0o600)
 	if err != nil {
-		return Result{}, fmt.Errorf("backup: criar %s: %w", opts.Output, err)
+		return Result{}, fmt.Errorf(i18n.T("backup: create %s: %w", "backup: criar %s: %w"), opts.Output, err)
 	}
 	_ = f.Chmod(0o600)
 	ok := false
@@ -171,10 +172,10 @@ func Create(opts Options) (Result, error) {
 		Format:   tar.FormatPAX,
 	}
 	if err := tw.WriteHeader(hdr); err != nil {
-		return Result{}, fmt.Errorf("backup: manifesto: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: manifest: %w", "backup: manifesto: %w"), err)
 	}
 	if _, err := tw.Write(manifestBytes); err != nil {
-		return Result{}, fmt.Errorf("backup: manifesto: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: manifest: %w", "backup: manifesto: %w"), err)
 	}
 
 	for _, it := range items {
@@ -189,46 +190,46 @@ func Create(opts Options) (Result, error) {
 			hdr.Name += "/"
 			hdr.Typeflag = tar.TypeDir
 			if err := tw.WriteHeader(hdr); err != nil {
-				return Result{}, fmt.Errorf("backup: %s: %w", it.rel, err)
+				return Result{}, fmt.Errorf(i18n.T("backup: %s: %w", "backup: %s: %w"), it.rel, err)
 			}
 		case tar.TypeSymlink:
 			hdr.Typeflag = tar.TypeSymlink
 			hdr.Linkname = it.link
 			if err := tw.WriteHeader(hdr); err != nil {
-				return Result{}, fmt.Errorf("backup: %s: %w", it.rel, err)
+				return Result{}, fmt.Errorf(i18n.T("backup: %s: %w", "backup: %s: %w"), it.rel, err)
 			}
 		case tar.TypeReg:
 			hdr.Typeflag = tar.TypeReg
 			hdr.Size = it.size
 			if err := tw.WriteHeader(hdr); err != nil {
-				return Result{}, fmt.Errorf("backup: %s: %w", it.rel, err)
+				return Result{}, fmt.Errorf(i18n.T("backup: %s: %w", "backup: %s: %w"), it.rel, err)
 			}
 			src, err := os.Open(it.src)
 			if err != nil {
-				return Result{}, fmt.Errorf("backup: abrir %s: %w", it.rel, err)
+				return Result{}, fmt.Errorf(i18n.T("backup: open %s: %w", "backup: abrir %s: %w"), it.rel, err)
 			}
 			n, copyErr := io.CopyN(tw, src, it.size)
 			src.Close()
 			if copyErr != nil {
-				return Result{}, fmt.Errorf("backup: ler %s (%d/%d bytes): %w", it.rel, n, it.size, copyErr)
+				return Result{}, fmt.Errorf(i18n.T("backup: read %s (%d/%d bytes): %w", "backup: ler %s (%d/%d bytes): %w"), it.rel, n, it.size, copyErr)
 			}
 		}
 	}
 
 	if err := tw.Close(); err != nil {
-		return Result{}, fmt.Errorf("backup: fechar tar: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: close tar: %w", "backup: fechar tar: %w"), err)
 	}
 	if err := gz.Close(); err != nil {
-		return Result{}, fmt.Errorf("backup: fechar gzip: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: close gzip: %w", "backup: fechar gzip: %w"), err)
 	}
 	if err := f.Close(); err != nil {
-		return Result{}, fmt.Errorf("backup: fechar arquivo: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: close file: %w", "backup: fechar arquivo: %w"), err)
 	}
 	ok = true
 
 	st, err := os.Stat(opts.Output)
 	if err != nil {
-		return Result{}, fmt.Errorf("backup: arquivo final: %w", err)
+		return Result{}, fmt.Errorf(i18n.T("backup: final file: %w", "backup: arquivo final: %w"), err)
 	}
 	return Result{Path: opts.Output, Size: st.Size(), Manifest: manifest, Warnings: warnings}, nil
 }
@@ -251,7 +252,7 @@ func buildPlan(home string, opts Options, tmpDir string) ([]*owner, []planItem, 
 	if opts.IncludeShared {
 		owners = append(owners, &owner{
 			id:      "shared",
-			name:    "Compartilhado",
+			name:    i18n.T("Shared", "Compartilhado"),
 			entries: agent.SharedBackupEntries,
 			auth:    map[string]bool{},
 		})
@@ -370,7 +371,7 @@ func buildPlan(home string, opts Options, tmpDir string) ([]*owner, []planItem, 
 							add(o, base, true)
 							return nil
 						}
-						warnings = append(warnings, fmt.Sprintf("%s: snapshot sqlite falhou (%v); copiando bytes brutos", relSlash, snapErr))
+						warnings = append(warnings, i18n.F("%s: sqlite snapshot failed (%v); copying raw bytes", "%s: snapshot sqlite falhou (%v); copiando bytes brutos", relSlash, snapErr))
 					}
 					seen[relSlash] = true
 					base.typ = tar.TypeReg
@@ -381,7 +382,7 @@ func buildPlan(home string, opts Options, tmpDir string) ([]*owner, []planItem, 
 				return nil
 			})
 			if err != nil {
-				return nil, nil, warnings, fmt.Errorf("backup: percorrer %s: %w", entryPath, err)
+				return nil, nil, warnings, fmt.Errorf(i18n.T("backup: walk %s: %w", "backup: percorrer %s: %w"), entryPath, err)
 			}
 		}
 	}
@@ -423,7 +424,7 @@ func hasPrefix(rel string, prefixes []string) bool {
 func normalizeLink(home, absLink string) (link string, ok bool, warning string) {
 	target, err := os.Readlink(absLink)
 	if err != nil {
-		return "", false, fmt.Sprintf("%s: ler symlink: %v", absLink, err)
+		return "", false, i18n.F("%s: read symlink: %v", "%s: ler symlink: %v", absLink, err)
 	}
 	absTarget := target
 	if !filepath.IsAbs(absTarget) {
@@ -433,11 +434,11 @@ func normalizeLink(home, absLink string) (link string, ok bool, warning string) 
 	relHome, err := filepath.Rel(home, absTarget)
 	if err != nil || relHome == ".." || strings.HasPrefix(relHome, ".."+string(os.PathSeparator)) || filepath.IsAbs(relHome) {
 		rel, _ := filepath.Rel(home, absLink)
-		return "", false, fmt.Sprintf("symlink ignorado (aponta para fora do home): %s -> %s", filepath.ToSlash(rel), target)
+		return "", false, i18n.F("symlink skipped (points outside home): %s -> %s", "symlink ignorado (aponta para fora do home): %s -> %s", filepath.ToSlash(rel), target)
 	}
 	relTarget, err := filepath.Rel(filepath.Dir(absLink), absTarget)
 	if err != nil {
-		return "", false, fmt.Sprintf("%s: symlink: %v", absLink, err)
+		return "", false, i18n.F("%s: symlink: %v", "%s: symlink: %v", absLink, err)
 	}
 	return filepath.ToSlash(relTarget), true, ""
 }
@@ -460,7 +461,7 @@ func snapshotSQLite(sqliteBin, src, tmpDir string, scrubAuth bool) (string, int6
 		for _, table := range []string{"credential", "account", "env_secret"} {
 			cmd := exec.Command(sqliteBin, dst, "DELETE FROM "+table+";")
 			if out, err := cmd.CombinedOutput(); err != nil && !strings.Contains(string(out), "no such table") {
-				return "", 0, fmt.Errorf("remover %s: %w: %s", table, err, strings.TrimSpace(string(out)))
+				return "", 0, errors.New(i18n.F("remove %s: %v: %s", "remover %s: %v: %s", table, err, strings.TrimSpace(string(out))))
 			}
 		}
 		cmd := exec.Command(sqliteBin, dst, "VACUUM;")

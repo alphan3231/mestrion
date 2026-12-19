@@ -19,7 +19,7 @@ Terminal UI to drive the five most popular coding agents over the Agent Client P
 - **Terminal workflow**: Bubble Tea UI with Markdown rendering, collapsible thinking and tool-output visibility, mouse/keyboard scrolling, fuzzy command palette (`Ctrl+K`), slash commands, and live usage/status updates.
 - **Safe by default**: backup archives use a versioned manifest, reject path traversal and symlinks escaping the home directory, refuse to overwrite on restore without `--force`, and support `--dry-run` previews.
 
-Interface labels and CLI messages are currently in Brazilian Portuguese.
+The interface defaults to English and supports Brazilian Portuguese. Select a language with `--lang en` or `--lang pt-BR`; `MESTRION_LANG` and the system locale are also detected.
 
 ## Supported Agents
 
@@ -113,6 +113,7 @@ mestrion --preset backend                   # attach a saved skill preset to the
 mestrion --dangerously-skip-permissions      # auto-approve permission requests
 mestrion --list-skills                      # list discovered skills and exit
 mestrion --version
+mestrion --lang pt-BR
 ```
 
 ### CLI Options
@@ -130,6 +131,7 @@ mestrion --version
 | `--dangerously-skip-permissions` | Auto-approve permission requests and enable native skip mode where supported |
 | `--list-skills` | List discovered skills and exit |
 | `--version` | Print the version and exit |
+| `--lang <locale>` | Set the interface language: `en` or `pt-BR` |
 | `-h`, `--help` | Show usage and available agents |
 
 ## Backup and Restore

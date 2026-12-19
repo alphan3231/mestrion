@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/winstonajr/mestrion/internal/acp"
+	"github.com/winstonajr/mestrion/internal/i18n"
 	"github.com/winstonajr/mestrion/internal/skills"
 )
 
@@ -112,7 +113,7 @@ func Summary() string {
 	for i, p := range all {
 		parts[i] = p.ID
 		if !p.Installed() {
-			parts[i] += " (não instalado)"
+			parts[i] += i18n.T(" (not installed)", " (não instalado)")
 		}
 	}
 	return strings.Join(parts, ", ")
