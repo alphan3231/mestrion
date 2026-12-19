@@ -323,10 +323,12 @@ func (m *Model) finishAgentSwitch(msg agentStartedMsg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (m *Model) viewAgentPicker(w int) string {
+func (m *Model) viewAgentPicker(w, h int) string {
 	p := &m.agents
 	inner := panelWidth(w)
+	p.filter.Width = max(inner-4, 1)
 	rows := make([]string, 0, len(p.matches))
+	cursor := 0
 	for _, i := range p.matches {
 		profile := p.profiles[i]
 		name := profile.Name + "  " + agentCode(profile.ID)
@@ -338,18 +340,35 @@ func (m *Model) viewAgentPicker(w int) string {
 		}
 		if i == p.cursor {
 			name = styleSelected.Render("❯ " + name)
+			cursor = len(rows)
 		} else {
 			name = "  " + styleBold.Render(name)
 		}
-		rows = append(rows, ansi.Truncate(name, inner, "…"))
+		rows = append(rows, ansi.Truncate(name, max(inner-2, 1), "…"))
 	}
 	if len(rows) == 0 {
 		rows = append(rows, styleMuted.Render(tr("No matching agents.", "Nenhum agente encontrado.")))
 	}
 	head := "  " + styleTitle.Render(tr("Switch agent", "Trocar agente"))
 	help := "  " + keyHints("enter", tr("select", "seleciona"), "esc", tr("close", "fecha"))
-	content := strings.Join([]string{head, "  " + p.filter.View(), renderList(rows, p.cursor, 8, len(p.matches) > 0), help}, "\n")
-	return stylePanel.Width(inner + 4).Render(content)
+	showFilter := h >= 6
+	showHelp := h >= 7
+	reserved := 1 + 2
+	if showFilter {
+		reserved++
+	}
+	if showHelp {
+		reserved++
+	}
+	content := []string{head}
+	if showFilter {
+		content = append(content, "  "+p.filter.View())
+	}
+	content = append(content, renderList(rows, cursor, min(len(rows), max(h-reserved, 1)), len(p.matches) > 0))
+	if showHelp {
+		content = append(content, help)
+	}
+	return stylePanel.Width(inner + 4).Render(strings.Join(content, "\n"))
 }
 
 func agentCode(id string) string {
@@ -370,9 +389,9 @@ func agentCode(id string) string {
 }
 
 func (p *agentPicker) contextPage(w, h int) (string, int) {
-	inner := max(panelWidth(w)-4, 20)
+	inner := max(panelWidth(w)-8, 1)
 	lines := strings.Split(wordwrap.String(p.contextText, inner), "\n")
-	visible := max(h-11, 3)
+	visible := max(h-9, 1)
 	maxScroll := max(len(lines)-visible, 0)
 	if p.scroll > maxScroll {
 		p.scroll = maxScroll
@@ -393,18 +412,21 @@ func (m *Model) viewAgentConfirm(w, h int) string {
 		carry = tr("[x] Carry context to the new provider", "[x] Levar contexto ao novo provedor")
 	}
 	lines := []string{
-		"  " + styleTitle.Render(trf("Switch to %s?", "Trocar para %s?", p.selected.Name)),
-		"  " + styleMuted.Render(status),
-		"  " + carry + "  " + styleFaint.Render(tr("press space to toggle", "espaço alterna")),
+		ansi.Truncate("  "+styleTitle.Render(trf("Switch to %s?", "Trocar para %s?", p.selected.Name)), max(inner-4, 1), "…"),
+		ansi.Truncate("  "+styleMuted.Render(status), max(inner-4, 1), "…"),
+		ansi.Truncate("  "+carry+"  "+styleFaint.Render(tr("press space to toggle", "espaço alterna")), max(inner-4, 1), "…"),
 	}
 	if p.carryContext {
 		preview, maxScroll := p.contextPage(w, h)
-		lines = append(lines, "", "  "+styleSecondary.Render(tr("Context preview (sent only after confirmation):", "Prévia do contexto (enviada somente após confirmação):")), preview)
-		if maxScroll > 0 {
-			lines = append(lines, "  "+styleFaint.Render(trf("scroll %d/%d with ↑/↓", "rolagem %d/%d com ↑/↓", p.scroll+1, maxScroll+1)))
+		lines = append(lines, ansi.Truncate("  "+styleSecondary.Render(tr("Context preview (sent only after confirmation):", "Prévia do contexto (enviada somente após confirmação):")), max(inner-4, 1), "…"))
+		if preview != "" {
+			lines = append(lines, preview)
+		}
+		if maxScroll > 0 && h >= 9 {
+			lines = append(lines, ansi.Truncate("  "+styleFaint.Render(trf("scroll %d/%d with ↑/↓", "rolagem %d/%d com ↑/↓", p.scroll+1, maxScroll+1)), max(inner-4, 1), "…"))
 		}
 	}
-	lines = append(lines, "", "  "+keyHints("enter", tr("confirm", "confirma"), "esc", tr("cancel", "cancela")))
+	lines = append(lines, ansi.Truncate("  "+keyHints("enter", tr("confirm", "confirma"), "esc", tr("cancel", "cancela")), max(inner-4, 1), "…"))
 	return stylePanel.Width(inner + 4).Render(strings.Join(lines, "\n"))
 }
 

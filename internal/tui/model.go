@@ -25,6 +25,7 @@ const (
 	overlayModel
 	overlayAgents
 	overlayAgentConfirm
+	overlayThemes
 )
 
 type Options struct {
@@ -35,15 +36,18 @@ type Options struct {
 	Model           string
 	Mode            string
 	Preset          string
+	Theme           string
 	SkipPermissions bool
 	Dark            bool
 	StartAgent      func(context.Context, agent.Profile) (*acp.Client, error)
 	SaveAgent       func(string) error
+	SaveTheme       func(string) error
 	DiscoverSkills  func(agent.Profile) []skills.Skill
 }
 
 type Model struct {
 	profile agent.Profile
+	themeID string
 	client  *acp.Client
 	opts    Options
 	presets *skills.Presets
@@ -85,6 +89,7 @@ type Model struct {
 	pal                     paletteState
 	mp                      modelPicker
 	agents                  agentPicker
+	themes                  themePicker
 	perms                   []acp.PermissionEvent
 	switching               bool
 	switchAfterPrompt       *agent.Profile
@@ -92,6 +97,15 @@ type Model struct {
 }
 
 func New(profile agent.Profile, client *acp.Client, opts Options, all []skills.Skill, presets *skills.Presets) *Model {
+	if opts.Theme == "" {
+		opts.Theme = defaultThemeID
+	}
+	themeWarning := ""
+	if !selectTheme(opts.Theme) {
+		themeWarning = trf("Saved theme %q is unknown; remove the theme key from config.json to use the default.", "O tema salvo %q é desconhecido; remova a chave theme de config.json para usar o padrão.", opts.Theme)
+		opts.Theme = defaultThemeID
+		selectDefaultTheme()
+	}
 	ta := textarea.New()
 	ta.Placeholder = tr("Describe the task or type / for commands and skills.", "Descreva a tarefa ou digite / para comandos e skills.")
 	ta.ShowLineNumbers = false
@@ -117,6 +131,7 @@ func New(profile agent.Profile, client *acp.Client, opts Options, all []skills.S
 	}
 	m := &Model{
 		profile:    profile,
+		themeID:    opts.Theme,
 		client:     client,
 		opts:       opts,
 		presets:    presets,
@@ -129,6 +144,10 @@ func New(profile agent.Profile, client *acp.Client, opts Options, all []skills.S
 		sessions:   newSessionState(),
 		pal:        newPaletteState(),
 		agents:     newAgentPicker(),
+	}
+	if themeWarning != "" {
+		m.notice = themeWarning
+		m.noticeEnd = time.Now().Add(10 * time.Second)
 	}
 	if opts.Preset != "" {
 		m.addPending(presets.Get(opts.Preset)...)
