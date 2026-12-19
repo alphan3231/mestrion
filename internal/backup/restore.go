@@ -39,8 +39,9 @@ type RestoreResult struct {
 }
 
 type archiveEntry struct {
-	rel string
-	typ byte
+	rel  string
+	typ  byte
+	link string
 }
 
 // ArchiveEntry describes one payload entry without extracting it.
@@ -161,6 +162,38 @@ func Restore(opts RestoreOptions) (res RestoreResult, retErr error) {
 		return res, nil
 	}
 
+	var root *os.Root
+	for _, e := range entries {
+		if e.typ == tar.TypeSymlink {
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				return res, fmt.Errorf(i18n.T("restore: create destination: %w", "restore: criar destino: %w"), err)
+			}
+			root, err = os.OpenRoot(home)
+			if err != nil {
+				return res, fmt.Errorf(i18n.T("restore: open destination: %w", "restore: abrir destino: %w"), err)
+			}
+			defer func() {
+				if err := root.Close(); err != nil {
+					retErr = errors.Join(retErr, fmt.Errorf(i18n.T("restore: close destination: %w", "restore: fechar destino: %w"), err))
+				}
+			}()
+			break
+		}
+	}
+
+	var restoredSymlinks []archiveEntry
+	restoreComplete := false
+	defer func() {
+		if restoreComplete || root == nil {
+			return
+		}
+		for _, symlink := range restoredSymlinks {
+			if err := root.Remove(filepath.FromSlash(symlink.rel)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				retErr = errors.Join(retErr, fmt.Errorf(i18n.T("restore: remove symlink %s after failure: %w", "restore: remover symlink %s após falha: %w"), symlink.rel, err))
+			}
+		}
+	}()
+
 	_, _, tr, closeFn, err := openTar(opts.Archive, opts.Identities)
 	if err != nil {
 		return res, err
@@ -204,9 +237,13 @@ func Restore(opts RestoreOptions) (res RestoreResult, retErr error) {
 			if err := validateLink(rel, hdr.Linkname); err != nil {
 				return res, err
 			}
-			if err := restoreSymlink(dst, hdr.Linkname, opts.Force); err != nil {
+			if err := validateSymlinkTarget(home, rel, hdr.Linkname); err != nil {
+				return res, err
+			}
+			if err := restoreSymlink(root, rel, hdr.Linkname, opts.Force); err != nil {
 				return res, fmt.Errorf(i18n.T("restore: symlink %s: %w", "restore: symlink %s: %w"), rel, err)
 			}
+			restoredSymlinks = append(restoredSymlinks, archiveEntry{rel: rel, typ: hdr.Typeflag, link: hdr.Linkname})
 		case tar.TypeReg:
 			if err := restoreFile(dst, hdr, tr, opts.Force); err != nil {
 				return res, fmt.Errorf(i18n.T("restore: file %s: %w", "restore: arquivo %s: %w"), rel, err)
@@ -223,6 +260,12 @@ func Restore(opts RestoreOptions) (res RestoreResult, retErr error) {
 			}
 		}
 	}
+	for _, symlink := range restoredSymlinks {
+		if err := validateSymlinkTarget(home, symlink.rel, symlink.link); err != nil {
+			return res, fmt.Errorf(i18n.T("restore: symlink %s causes a path to escape home: %w", "restore: symlink %s faz um caminho escapar do home: %w"), symlink.rel, err)
+		}
+	}
+	restoreComplete = true
 	return res, nil
 }
 
@@ -309,7 +352,7 @@ func scanArchive(file string, identities []age.Identity) (manifest Manifest, ent
 			}
 			seen[rel] = true
 		}
-		entries = append(entries, archiveEntry{rel: rel, typ: hdr.Typeflag})
+		entries = append(entries, archiveEntry{rel: rel, typ: hdr.Typeflag, link: hdr.Linkname})
 	}
 	if !foundManifest {
 		return Manifest{}, nil, errors.New(i18n.T("restore: file is not a mestrion backup (missing manifest)", "restore: arquivo não é um backup do mestrion (manifesto ausente)"))
@@ -350,14 +393,15 @@ func cleanArchiveName(name string) (string, error) {
 	rel := strings.TrimPrefix(name, payloadPrefix)
 	rel = strings.TrimSuffix(rel, "/")
 	rel = path.Clean(rel)
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") || strings.ContainsRune(rel, 0) {
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") ||
+		strings.ContainsRune(rel, 0) || strings.Contains(rel, `\`) || hasWindowsVolumePrefix(rel) {
 		return "", fmt.Errorf(i18n.T("restore: invalid path %q", "restore: caminho inválido %q"), name)
 	}
 	return rel, nil
 }
 
 func validateLink(rel, link string) error {
-	if link == "" || strings.HasPrefix(link, "/") || strings.ContainsRune(link, 0) {
+	if link == "" || isAbsoluteLink(link) || strings.ContainsRune(link, 0) || strings.Contains(link, `\`) {
 		return fmt.Errorf(i18n.T("restore: invalid symlink in %q", "restore: symlink inválido em %q"), rel)
 	}
 	resolved := path.Clean(path.Join(path.Dir(rel), link))
@@ -365,6 +409,58 @@ func validateLink(rel, link string) error {
 		return fmt.Errorf(i18n.T("restore: symlink %q points outside home", "restore: symlink %q aponta para fora do home"), rel)
 	}
 	return nil
+}
+
+func validateSymlinkTarget(home, rel, link string) error {
+	current := filepath.Join(home, filepath.Dir(filepath.FromSlash(rel)))
+	pending := strings.Split(filepath.ToSlash(link), "/")
+	followed := 0
+
+	for len(pending) > 0 {
+		part := pending[0]
+		pending = pending[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			current = filepath.Dir(current)
+		default:
+			next := filepath.Join(current, filepath.FromSlash(part))
+			info, err := os.Lstat(next)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf(i18n.T("restore: inspect symlink target %q: %w", "restore: verificar destino do symlink %q: %w"), rel, err)
+			}
+			if err == nil && info.Mode()&os.ModeSymlink != 0 {
+				followed++
+				if followed > 255 {
+					return fmt.Errorf(i18n.T("restore: too many symlinks while resolving %q", "restore: symlinks demais ao resolver %q"), rel)
+				}
+				target, err := os.Readlink(next)
+				if err != nil {
+					return fmt.Errorf(i18n.T("restore: read symlink target %s: %w", "restore: ler destino do symlink %s: %w"), next, err)
+				}
+				if isAbsoluteLink(target) {
+					return fmt.Errorf(i18n.T("restore: symlink %q points outside home", "restore: symlink %q aponta para fora do home"), rel)
+				}
+				current = filepath.Dir(next)
+				pending = append(strings.Split(filepath.ToSlash(target), "/"), pending...)
+				continue
+			}
+			current = next
+		}
+		if !withinDir(home, current) {
+			return fmt.Errorf(i18n.T("restore: symlink %q points outside home", "restore: symlink %q aponta para fora do home"), rel)
+		}
+	}
+	return nil
+}
+
+func isAbsoluteLink(link string) bool {
+	return path.IsAbs(link) || filepath.IsAbs(filepath.FromSlash(link)) || hasWindowsVolumePrefix(link)
+}
+
+func hasWindowsVolumePrefix(p string) bool {
+	return len(p) >= 2 && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) && p[1] == ':'
 }
 
 func withinDir(base, p string) bool {
@@ -402,22 +498,25 @@ func restoreDir(dst string, hdr *tar.Header, force bool) error {
 	return nil
 }
 
-func restoreSymlink(dst, link string, force bool) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+func restoreSymlink(root *os.Root, rel, link string, force bool) error {
+	dst := filepath.FromSlash(rel)
+	if err := root.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	if fi, err := os.Lstat(dst); err == nil {
+	if fi, err := root.Lstat(dst); err == nil {
 		if !force {
 			return errors.New(i18n.T("already exists", "já existe"))
 		}
 		if fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
 			return errors.New(i18n.T("a directory exists at this path", "existe um diretório nesse caminho"))
 		}
-		if err := os.Remove(dst); err != nil {
+		if err := root.Remove(dst); err != nil {
 			return err
 		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	return os.Symlink(link, dst)
+	return root.Symlink(filepath.FromSlash(link), dst)
 }
 
 func restoreFile(dst string, hdr *tar.Header, r io.Reader, force bool) (retErr error) {
