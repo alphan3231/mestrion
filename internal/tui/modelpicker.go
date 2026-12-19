@@ -97,7 +97,7 @@ func (m *Model) modelName() (fam, level string) {
 
 func (m *Model) openModelPicker() tea.Cmd {
 	if len(m.models) == 0 {
-		m.flash("O agente ainda não informou os modelos disponíveis.")
+		m.flash(tr("The agent has not reported available models yet.", "O agente ainda não informou os modelos disponíveis."))
 		return nil
 	}
 	curFam, curLevel := m.modelName()
@@ -192,7 +192,7 @@ func (m *Model) viewModelPicker(w, h int) string {
 		line := prefix + name
 		used := f.levels[mp.level[i]].modelID == m.modelID
 		if used {
-			tag := styleOK.Render("em uso")
+			tag := styleOK.Render(tr("in use", "em uso"))
 			if gap := inner - lipgloss.Width(line) - lipgloss.Width(tag); gap >= 2 {
 				line += strings.Repeat(" ", gap) + tag
 			}
@@ -217,19 +217,19 @@ func (m *Model) viewModelPicker(w, h int) string {
 		lines = append(lines, ansi.Truncate(levels, inner, "…"))
 	}
 	if len(lines) == 0 {
-		lines = append(lines, styleMuted.Render("Nenhum modelo disponível."))
+		lines = append(lines, styleMuted.Render(tr("No models available.", "Nenhum modelo disponível.")))
 	}
-	helpKeys := []string{"↑ ↓", "modelo", "← →", "raciocínio", "enter", "aplica", "esc", "fecha"}
+	helpKeys := []string{"↑ ↓", tr("model", "modelo"), "← →", tr("reasoning", "raciocínio"), "enter", tr("apply", "aplica"), "esc", tr("close", "fecha")}
 	if mp.flat {
-		helpKeys = []string{"↑ ↓", "modelo", "enter", "aplica", "esc", "fecha"}
+		helpKeys = []string{"↑ ↓", tr("model", "modelo"), "enter", tr("apply", "aplica"), "esc", tr("close", "fecha")}
 	}
 	help := ansi.Truncate(keyHints(helpKeys...), inner, "…")
-	subtitle := "O nível de raciocínio muda a profundidade e o tempo de resposta."
+	subtitle := tr("The reasoning level changes depth and response time.", "O nível de raciocínio muda a profundidade e o tempo de resposta.")
 	if mp.flat {
-		subtitle = "Escolha o modelo usado nesta sessão."
+		subtitle = tr("Choose the model used in this session.", "Escolha o modelo usado nesta sessão.")
 	}
 	content := []string{
-		"  " + styleTitle.Render("Trocar modelo"),
+		"  " + styleTitle.Render(tr("Switch model", "Trocar modelo")),
 		"  " + ansi.Truncate(styleMuted.Render(subtitle), inner-2, "…"),
 		"",
 	}

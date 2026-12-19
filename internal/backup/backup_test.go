@@ -4,12 +4,15 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"filippo.io/age"
 
 	"github.com/winstonajr/mestrion/internal/agent"
 )
@@ -30,11 +33,20 @@ func readTar(t *testing.T, archive string) (Manifest, map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Errorf("close archive: %v", err)
+		}
+	}()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		if err := gz.Close(); err != nil {
+			t.Errorf("close gzip reader: %v", err)
+		}
+	}()
 	tr := tar.NewReader(gz)
 	var m Manifest
 	files := map[string]string{}
@@ -149,14 +161,22 @@ INSERT INTO threads VALUES ('t1','codex session');
 func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	home := buildFakeHome(t)
 	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	var backupProgressDone, backupProgressTotal int
 	res, err := Create(Options{
 		Home:          home,
 		Agents:        agent.All(),
 		IncludeShared: true,
 		Output:        archive,
+		Progress: func(done, total int) error {
+			backupProgressDone, backupProgressTotal = done, total
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
+	}
+	if backupProgressTotal == 0 || backupProgressDone != backupProgressTotal {
+		t.Fatalf("backup progress ended at %d/%d", backupProgressDone, backupProgressTotal)
 	}
 	if res.Size == 0 || res.Manifest.Format != Format {
 		t.Fatalf("unexpected result: %+v", res)
@@ -251,9 +271,20 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	}
 
 	// Real restore.
-	rr, err := Restore(RestoreOptions{Archive: archive, Home: dest})
+	var restoreProgressDone, restoreProgressTotal int
+	rr, err := Restore(RestoreOptions{
+		Archive: archive,
+		Home:    dest,
+		Progress: func(done, total int) error {
+			restoreProgressDone, restoreProgressTotal = done, total
+			return nil
+		},
+	})
 	if err != nil {
 		t.Fatalf("Restore: %v", err)
+	}
+	if restoreProgressTotal == 0 || restoreProgressDone != restoreProgressTotal {
+		t.Fatalf("restore progress ended at %d/%d", restoreProgressDone, restoreProgressTotal)
 	}
 	if rr.Files == 0 || rr.Symlinks == 0 {
 		t.Errorf("restore result: %+v", rr)
@@ -279,6 +310,25 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	if err != nil || link != "../../.gemini/config/skills/eng" {
 		t.Errorf("restored symlink = %q, %v", link, err)
 	}
+	for name, expected := range files {
+		rel := strings.TrimPrefix(name, payloadPrefix)
+		dst := filepath.Join(dest, filepath.FromSlash(rel))
+		if strings.HasPrefix(expected, "->") {
+			got, err := os.Readlink(dst)
+			if err != nil || got != strings.TrimPrefix(expected, "->") {
+				t.Errorf("restored symlink %s = %q, %v; want %q", rel, got, err, strings.TrimPrefix(expected, "->"))
+			}
+			continue
+		}
+		got, err := os.ReadFile(dst)
+		if err != nil {
+			t.Errorf("read restored file %s: %v", rel, err)
+			continue
+		}
+		if string(got) != expected {
+			t.Errorf("restored file %s differs from archive contents", rel)
+		}
+	}
 
 	// Restoring again without force must fail and keep files.
 	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest}); err == nil {
@@ -286,6 +336,44 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	}
 	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest, Force: true}); err != nil {
 		t.Errorf("force restore: %v", err)
+	}
+}
+
+func TestProgressCallbackErrorsAbortBackupAndRestore(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), `{}`)
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	progressErr := errors.New("progress output failed")
+
+	_, err := Create(Options{
+		Home:   home,
+		Agents: []agent.Profile{agent.Claude()},
+		Output: archive,
+		Progress: func(int, int) error {
+			return progressErr
+		},
+	})
+	if !errors.Is(err, progressErr) {
+		t.Fatalf("Create error = %v, want progress error", err)
+	}
+	if _, err := os.Stat(archive); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed backup left an archive behind: %v", err)
+	}
+
+	if _, err := Create(Options{
+		Home: home, Agents: []agent.Profile{agent.Claude()}, Output: archive,
+	}); err != nil {
+		t.Fatalf("Create archive for restore test: %v", err)
+	}
+	_, err = Restore(RestoreOptions{
+		Archive: archive,
+		Home:    t.TempDir(),
+		Progress: func(int, int) error {
+			return progressErr
+		},
+	})
+	if !errors.Is(err, progressErr) {
+		t.Fatalf("Restore error = %v, want progress error", err)
 	}
 }
 
@@ -323,6 +411,75 @@ func TestCreateKeepsAuthWhenRequested(t *testing.T) {
 	}
 }
 
+func TestEncryptedBackupRestoresWithPassphrase(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), `{"theme":"dark"}`)
+	recipient, err := age.NewScryptRecipient("correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipient.SetWorkFactor(10)
+	identity, err := age.NewScryptIdentity("correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz.age")
+	created, err := Create(Options{
+		Home: home, Agents: []agent.Profile{agent.Claude()}, Output: archive,
+		Recipients: []age.Recipient{recipient},
+	})
+	if err != nil {
+		t.Fatalf("Create encrypted backup: %v", err)
+	}
+	if !created.Manifest.Encrypted {
+		t.Fatal("encrypted flag is missing from the manifest")
+	}
+	encrypted, err := IsEncrypted(archive)
+	if err != nil || !encrypted {
+		t.Fatalf("IsEncrypted() = %v, %v", encrypted, err)
+	}
+	dest := t.TempDir()
+	result, err := Restore(RestoreOptions{Archive: archive, Home: dest, Identities: []age.Identity{identity}})
+	if err != nil {
+		t.Fatalf("Restore encrypted backup: %v", err)
+	}
+	if !result.Manifest.Encrypted {
+		t.Fatal("restored manifest does not identify encryption")
+	}
+	got, err := os.ReadFile(filepath.Join(dest, ".claude/settings.json"))
+	if err != nil || string(got) != `{"theme":"dark"}` {
+		t.Fatalf("restored file = %q, %v", got, err)
+	}
+
+	wrongIdentity, err := age.NewScryptIdentity("incorrect passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: t.TempDir(), Identities: []age.Identity{wrongIdentity}}); err == nil {
+		t.Fatal("wrong passphrase must not decrypt the backup")
+	}
+}
+
+func TestEncryptedBackupSupportsAgeRecipientKey(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), `{"model":"demo"}`)
+	identity, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "backup.age")
+	if _, err := Create(Options{
+		Home: home, Agents: []agent.Profile{agent.Claude()}, Output: archive,
+		Recipients: []age.Recipient{identity.Recipient()},
+	}); err != nil {
+		t.Fatalf("Create recipient-encrypted backup: %v", err)
+	}
+	dest := t.TempDir()
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest, Identities: []age.Identity{identity}}); err != nil {
+		t.Fatalf("Restore with age identity: %v", err)
+	}
+}
+
 func TestCreateRefusesOverwrite(t *testing.T) {
 	home := buildFakeHome(t)
 	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
@@ -341,11 +498,18 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Errorf("close archive: %v", err)
+		}
+	}()
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 	manifest := Manifest{Format: format}
-	b, _ := json.Marshal(manifest)
+	b, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
 		t.Fatal(err)
 	}
@@ -360,8 +524,12 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 			t.Fatal(err)
 		}
 	}
-	tw.Close()
-	gz.Close()
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestRestoreRejectsTraversal(t *testing.T) {
@@ -392,18 +560,72 @@ func TestRestoreRejectsSymlinkEscape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fileClosed := false
+	defer func() {
+		if !fileClosed {
+			if err := f.Close(); err != nil {
+				t.Errorf("close archive: %v", err)
+			}
+		}
+	}()
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
-	b, _ := json.Marshal(Manifest{Format: Format})
-	tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg})
-	tw.Write(b)
-	tw.WriteHeader(&tar.Header{Name: "files/.copilot/evil", Typeflag: tar.TypeSymlink, Linkname: "../../outside"})
-	tw.WriteHeader(&tar.Header{Name: "files/.copilot/evil2", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
-	tw.Close()
-	gz.Close()
-	f.Close()
+	b, err := json.Marshal(Manifest{Format: Format})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []struct {
+		name string
+		path string
+	}{
+		{name: "files/.copilot/evil", path: "../../outside"},
+		{name: "files/.copilot/evil2", path: "/etc/passwd"},
+	} {
+		if err := tw.WriteHeader(&tar.Header{Name: link.name, Typeflag: tar.TypeSymlink, Linkname: link.path}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fileClosed = true
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Restore(RestoreOptions{Archive: archive, Home: t.TempDir()}); err == nil {
 		t.Fatal("expected symlink escape to be rejected")
+	}
+}
+
+func TestRestoreRefusesPreexistingSymlinkParent(t *testing.T) {
+	outside := t.TempDir()
+	marker := filepath.Join(outside, "marker")
+	writeFile(t, marker, "unchanged")
+	home := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(home, ".copilot")); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "symlink-parent.tar.gz")
+	makeArchive(t, archive, Format, map[string]string{
+		"files/.copilot/config.json": `{"unexpected":true}`,
+	})
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: home, Force: true}); err == nil {
+		t.Fatal("restore through a pre-existing symlink parent should fail")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "config.json")); !os.IsNotExist(err) {
+		t.Fatalf("restore wrote outside the selected home, stat error: %v", err)
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "unchanged" {
+		t.Fatalf("outside marker changed: %q, %v", got, err)
 	}
 }
 
@@ -412,5 +634,55 @@ func TestRestoreRejectsWrongFormat(t *testing.T) {
 	makeArchive(t, archive, "other/v9", nil)
 	if _, err := Restore(RestoreOptions{Archive: archive, Home: t.TempDir()}); err == nil {
 		t.Fatalf("expected format error")
+	}
+}
+
+func TestInspectListsManifestAndContentsWithoutExtracting(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "inspect.tar.gz")
+	manifest := Manifest{
+		Format: Format, IncludeAuth: true,
+		Agents: []AgentSummary{{ID: "codex", Files: 1, Bytes: 5}},
+	}
+	f, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "files/.codex/config.toml", Mode: 0o600, Size: 5, Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("model")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	gotManifest, entries, err := Inspect(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotManifest.Format != Format || !gotManifest.IncludeAuth || len(gotManifest.Agents) != 1 {
+		t.Fatalf("unexpected manifest: %+v", gotManifest)
+	}
+	if len(entries) != 1 || entries[0].Path != ".codex/config.toml" || entries[0].Type != "file" || entries[0].Size != 5 {
+		t.Fatalf("unexpected entries: %+v", entries)
 	}
 }

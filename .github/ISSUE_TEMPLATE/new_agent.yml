@@ -1,0 +1,30 @@
+name: Support a new agent
+description: Propose an ACP-compatible coding agent
+title: "[Agent]: "
+labels: ["enhancement", "agent"]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Agent name and homepage
+    validations:
+      required: true
+  - type: input
+    id: acp
+    attributes:
+      label: ACP adapter or protocol documentation
+    validations:
+      required: true
+  - type: textarea
+    id: install
+    attributes:
+      label: Installation and authentication steps
+    validations:
+      required: true
+  - type: textarea
+    id: state
+    attributes:
+      label: Configuration, skills, history, and credential paths
+      description: Do not include actual credentials or personal data.
+    validations:
+      required: true

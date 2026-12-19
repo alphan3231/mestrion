@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -21,7 +20,7 @@ func newPaletteState() paletteState {
 	f := textinput.New()
 	f.Prompt = "⌕ "
 	f.PromptStyle = styleAccent
-	f.Placeholder = "o que você quer fazer?"
+	f.Placeholder = tr("What do you want to do?", "O que você quer fazer?")
 	f.PlaceholderStyle = styleFaint
 	return paletteState{filter: f}
 }
@@ -101,11 +100,11 @@ func (m *Model) viewPalette(w int) string {
 		rows = append(rows, a.title+strings.Repeat(" ", gap)+keys)
 	}
 	if len(rows) == 0 {
-		rows = append(rows, styleMuted.Render("Nenhum comando com esse nome."))
+		rows = append(rows, styleMuted.Render(tr("No matching command.", "Nenhum comando com esse nome.")))
 	}
-	head := headerLine("  "+styleTitle.Render("Comandos"), styleMuted.Render(fmt.Sprintf("%d comandos", len(p.matches))), inner)
+	head := headerLine("  "+styleTitle.Render(tr("Commands", "Comandos")), styleMuted.Render(trf("%d commands", "%d comandos", len(p.matches))), inner)
 	body := renderList(rows, p.cursor, 12, len(p.matches) > 0)
-	help := "  " + ansi.Truncate(keyHints("enter", "executa", "esc", "fecha"), max(inner-2, 10), "…")
+	help := "  " + ansi.Truncate(keyHints("enter", tr("run", "executa"), "esc", tr("close", "fecha")), max(inner-2, 10), "…")
 	content := strings.Join([]string{head, "  " + p.filter.View(), "", body, "", help}, "\n")
 	return stylePanel.Width(inner + 4).Render(content)
 }

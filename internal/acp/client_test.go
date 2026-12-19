@@ -89,7 +89,7 @@ func TestUpdatesAndPermissionFlow(t *testing.T) {
 	}()
 
 	var gotText, gotPerm bool
-	for !(gotText && gotPerm) {
+	for !gotText || !gotPerm {
 		select {
 		case ev := <-c.Events():
 			switch ev := ev.(type) {
@@ -125,6 +125,29 @@ func TestExitEventAndPendingCallsFail(t *testing.T) {
 	}
 	if err := c.Call(ctx, "initialize", nil, nil); err == nil {
 		t.Fatal("call after exit should fail")
+	}
+}
+
+func TestCloseWaitsForRepeatedAgentProcesses(t *testing.T) {
+	for i := 0; i < 5; i++ {
+		c := startFake(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := c.Initialize(ctx); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		cancel()
+		if err := c.Close(); err != nil {
+			t.Fatalf("close process %d: %v", i, err)
+		}
+		select {
+		case <-c.done:
+		default:
+			t.Fatalf("process %d has not exited after Close returned", i)
+		}
+		if c.cmd.ProcessState == nil || !c.cmd.ProcessState.Exited() {
+			t.Fatalf("process %d is still running", i)
+		}
 	}
 }
 

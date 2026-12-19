@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/winstonajr/mestrion/internal/acp"
+	"github.com/winstonajr/mestrion/internal/i18n"
 	"github.com/winstonajr/mestrion/internal/skills"
 )
 
@@ -112,7 +113,7 @@ func Summary() string {
 	for i, p := range all {
 		parts[i] = p.ID
 		if !p.Installed() {
-			parts[i] += " (não instalado)"
+			parts[i] += i18n.T(" (not installed)", " (não instalado)")
 		}
 	}
 	return strings.Join(parts, ", ")
@@ -125,15 +126,15 @@ func Lookup(id string) (Profile, bool) {
 		return Default(), true
 	}
 	switch strings.ToLower(strings.TrimSpace(id)) {
-	case "claude", "claude-code", "claude-agent-acp":
+	case "claude", "claude-code", "claude-agent-acp", "cc":
 		return Claude(), true
-	case "codex", "codex-acp":
+	case "codex", "codex-acp", "cx":
 		return Codex(), true
-	case "gemini", "agy", "antigravity":
+	case "gemini", "agy", "antigravity", "gm":
 		return Gemini(), true
-	case "copilot", "github-copilot":
+	case "copilot", "github-copilot", "cp":
 		return Copilot(), true
-	case "opencode":
+	case "opencode", "oc":
 		return OpenCode(), true
 	}
 	return Profile{}, false

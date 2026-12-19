@@ -1,242 +1,121 @@
 # Mestrion
 
-English | [Português](README.pt-BR.md)
+[English](README.md) | [Português](README.pt-BR.md)
 
 [![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go)](https://golang.org)
 [![Protocol: ACP](https://img.shields.io/badge/protocol-ACP-blue?style=flat-square)](https://agentclientprotocol.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+[![CI](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml/badge.svg)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
+[![Coverage checks](https://img.shields.io/github/actions/workflow/status/winstonajr/mestrion/ci.yml?branch=develop&label=coverage%20checks)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/winstonajr/mestrion)](https://github.com/winstonajr/mestrion/releases)
+[![Downloads](https://img.shields.io/github/downloads/winstonajr/mestrion/total)](https://github.com/winstonajr/mestrion/releases)
+[![Go Report Card](https://goreportcard.com/badge/github.com/winstonajr/mestrion)](https://goreportcard.com/report/github.com/winstonajr/mestrion)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Terminal UI to drive the five most popular coding agents over the Agent Client Protocol (ACP) — Claude Code, OpenAI Codex, Gemini (Antigravity CLI), OpenCode, and GitHub Copilot — with one-command backup and restore of every agent's configuration, skills, MCP setup, and full session history for migrating between machines.
+**Move your AI coding agents to a new machine with one command.**
 
-## Features
+## Why Mestrion?
 
-- **One TUI, five native ACP agents**: runs `claude-agent-acp`, `codex-acp`, `agy acp` (Gemini), `opencode acp`, and `copilot --acp` over stdio JSON-RPC, with no PTY scraping or custom adapter layer. Automatically picks the first installed agent in preference order and normalizes models, modes, and reasoning levels across agents.
-- **Portable backup & migration**: `mestrion backup` packs all agents' configs, skills, MCP setup, and complete session histories into a single `.tar.gz`; `mestrion restore` brings everything back on another machine. Auth tokens are excluded by default, SQLite databases are snapshotted (with OpenCode credentials scrubbed), and restore validates paths and symlinks.
-- **Session continuity**: continue the most recent session of the current directory (`-c`), pick any session interactively (`--resume` or `Ctrl+R`), resume by ID (`-r`), or start a fresh session (`Ctrl+N`); new sessions can also start with a model, mode, and skill preset.
-- **Skills & presets**: fuzzy skill selector (`Ctrl+S`) with multi-select, inline `/skill-name` attachment with `Tab` completion, and full `SKILL.md` content injected once per session as a prompt resource block. Save and apply reusable skill presets from the picker.
-- **Models, modes & reasoning**: model picker (`Ctrl+L`) that understands Claude's config-option models, Codex's `model[effort]` variants, Gemini's model-family + reasoning-level layout, OpenCode's flat model list, and Copilot's duplicates; cycle modes with `Shift+Tab` or set `--model` / `--mode` at launch.
-- **Permission handling**: per-request permission overlay with option keys, allow-once/reject shortcuts, and a queue counter for pending requests; `--dangerously-skip-permissions` auto-approves prompts and applies each agent's native skip mode where available.
-- **Terminal workflow**: Bubble Tea UI with Markdown rendering, collapsible thinking and tool-output visibility, mouse/keyboard scrolling, fuzzy command palette (`Ctrl+K`), slash commands, and live usage/status updates.
-- **Safe by default**: backup archives use a versioned manifest, reject path traversal and symlinks escaping the home directory, refuse to overwrite on restore without `--force`, and support `--dry-run` previews.
+Switching computers can mean losing the session history, skills, settings, and MCP connections built up in Claude Code, Codex, Gemini, OpenCode, and Copilot.
+Copying each agent's data by hand is easy to get wrong and can carry credentials you did not intend to move.
+Mestrion collects supported agent state into a versioned archive, excludes authentication by default, and validates paths when restoring.
 
-Interface labels and CLI messages are currently in Brazilian Portuguese.
+## Quick start
 
-## Supported Agents
+```bash
+curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh
+msn bk
+msn rs mestrion-backup-YYYYMMDD-HHMMSS.tar.gz
+```
 
-Ordered from most to least used. The default agent is the first one whose binary is found on `PATH` (Claude Code → Codex → Gemini → OpenCode → GitHub Copilot).
+The short commands are aliases: `msn bk` is `mestrion backup`, and `msn rs` is `mestrion restore`. The installer verifies SHA-256 and skips the `msn` symlink if that command already exists on `PATH`.
 
-| Order | `--agent` | Binary | ACP adapter / notes |
-|---|---|---|---|
-| 1 | `claude` | `claude-agent-acp` | `@agentclientprotocol/claude-agent-acp`; models and modes exposed as config options; aliases: `claude-code`, `claude-agent-acp` |
-| 2 | `codex` | `codex-acp` | `@agentclientprotocol/codex-acp`; uses `modelId[effort]` variants; alias: `codex-acp` |
-| 3 | `gemini` | `agy acp` | Antigravity CLI (Gemini); aliases: `agy`, `antigravity` |
-| 4 | `opencode` | `opencode acp` | OpenCode CLI; flat model list exposed as config options |
-| 5 | `copilot` | `copilot --acp` | GitHub Copilot CLI; alias: `github-copilot` |
+![Automated backup and restore demo](docs/media/demo-backup.gif)
 
-Agents not installed are flagged in `--help` and rejected with a clear error. Use `--bin <path>` to point at a different executable.
+## What it does
 
-## Quick Start
+- **Portable backup and restore:** archives configuration, skills, MCP setup, and session history for supported agents.
+- **Safer migration:** excludes credentials by default, snapshots supported SQLite databases, scrubs OpenCode credential tables, validates archive paths and symlinks, and refuses overwrites unless `--force` is given.
+- **One interface for five ACP agents:** Claude Code, Codex, Gemini/Antigravity, OpenCode, and GitHub Copilot.
+- **Skills and presets:** discovers agent skill roots and reuses selected skills with presets.
 
-### Prerequisites
+### Why not just use tar, rsync, or dotfiles?
 
-- Go 1.27+ to build from source, or install the prebuilt binary with the one-line installer below (Windows: `.zip` from [Releases](https://github.com/winstonajr/mestrion/releases))
-- At least one supported agent installed and authenticated (official curl installers):
-  - **Claude Code**: `curl -fsSL https://claude.ai/install.sh | bash`, then authenticate with `claude` (`/login`)
-  - **Codex**: `curl -fsSL https://chatgpt.com/codex/install.sh | sh`, then `codex login`
-  - **Gemini (Antigravity CLI)**: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then `agy login`
-  - **OpenCode**: `curl -fsSL https://opencode.ai/v2/install | bash`, then `opencode auth login`
-  - **GitHub Copilot**: `curl -fsSL https://gh.io/copilot-install | bash`, then `copilot login`
-- Claude Code and Codex run through the ACP adapters `claude-agent-acp` and `codex-acp`; make sure the adapter binaries are on `PATH` (or pass `--bin`)
-- Optional: `sqlite3` CLI for consistent online snapshots of OpenCode and Codex databases during backup (without it, databases are copied raw with a warning)
+Those tools are useful and flexible. Mestrion's difference is applying agent-aware handling without requiring you to maintain custom copy rules.
 
-### Install
+| Concern | Mestrion | Manual tar/rsync/dotfiles |
+|---|---|---|
+| SQLite session databases | Uses SQLite online snapshot when `sqlite3` is available | Requires a custom snapshot rule for a consistent live copy |
+| Credentials | Excluded by default; supported OpenCode database secrets are scrubbed | Depends on the files and exclusions you configure |
+| Symlinks | Checks archived targets and rejects unsafe restore paths | Safety depends on command options and your rules |
+| Archive contents | Versioned manifest lists agent/file counts and bytes | No shared manifest unless you create one |
+| Selective agent state | Agent-specific inclusion and exclusion rules | Must be maintained manually |
 
-#### One-line installer (Linux, macOS, and WSL)
+### Terminal interface
+
+The Bubble Tea TUI provides a shared ACP session, model and mode selection, skills, a command palette, session resume, permission prompts, and usage status. Switch agents at runtime with `Ctrl+G` or `/agent`; the active agent, model, and mode stay visible. A new session starts on the selected agent, and optional context transfer is off by default and previewed before sending.
+
+![Mestrion terminal UI demo](docs/media/demo-tui.gif)
+
+Screenshots and demo sources live in [`docs/media/`](docs/media/).
+
+## Cheat sheet
+
+| Task | Short form | Full form |
+|---|---|---|
+| Backup | `msn bk` | `mestrion backup` |
+| Restore | `msn rs <archive>` | `mestrion restore <archive>` |
+| Claude Code | `msn cc` | `mestrion --agent claude` |
+| Codex | `msn cx` | `mestrion --agent codex` |
+| Gemini | `msn gm` | `mestrion --agent gemini` |
+| OpenCode | `msn oc` | `mestrion --agent opencode` |
+| Copilot | `msn cp` | `mestrion --agent copilot` |
+
+Common TUI keys: `Ctrl+R` resume a session, `Ctrl+N` new session, `Ctrl+K` command palette, `Ctrl+G` switch agent, `Ctrl+L` models, `Ctrl+S` skills, `Shift+Tab` cycle mode, `Esc` cancel/close. See the [complete keybinding reference](docs/keybindings.md).
+
+## Language
+
+English is the default. Choose Brazilian Portuguese with `--lang pt-BR` or set `MESTRION_LANG=pt-BR`; the system locale is also detected. `--lang` takes precedence.
+
+## Install
+
+The one-line installer supports Linux, macOS, and WSL:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh
 ```
 
-The script detects your OS and architecture, downloads the latest release, verifies its SHA-256 checksum, and installs `mestrion` to `~/.local/bin` (or `/usr/local/bin` when run as root). If `~/.local/bin` is not on your `PATH` yet:
+It installs `mestrion` and, when available, the short `msn` alias under `~/.local/bin` (or `/usr/local/bin` as root). See [releases](https://github.com/winstonajr/mestrion/releases) for prebuilt binaries. To build from source:
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-Pin a specific version or choose another destination with flags or environment variables:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh -s -- --version vX.Y.Z
-curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh -s -- --dir "$HOME/bin"
-MESTRION_INSTALL_DIR="$HOME/bin" curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh
-```
-
-`install.sh` is also attached to every [Release](https://github.com/winstonajr/mestrion/releases). For Windows, download the `.zip` archive manually or use the installer inside WSL.
-
-#### Manual download
-
-Download the archive for your OS/architecture (Linux, macOS, or Windows; `amd64` or `arm64`) from [Releases](https://github.com/winstonajr/mestrion/releases), verify it against the published checksums, and put `mestrion` on your `PATH`.
-
-### Build from Source
-
-```bash
-git clone https://github.com/winstonajr/mestrion.git && cd mestrion
+git clone https://github.com/winstonajr/mestrion.git
+cd mestrion
 make build
-make install    # installs to ~/.local/bin/mestrion
+make install
 ```
 
-Or install directly with Go:
+Shell completion is generated locally:
 
 ```bash
-go install github.com/winstonajr/mestrion/cmd/mestrion@latest
+eval "$(mestrion completion bash)" # add to ~/.bashrc
+eval "$(mestrion completion zsh)"  # add to ~/.zshrc
+mestrion completion fish           # save as ~/.config/fish/completions/mestrion.fish
+mestrion completion powershell | Out-String | Invoke-Expression
 ```
 
-Run it:
+The completion scripts cover both `mestrion` and `msn`. Agent selection precedence is `--agent`/`-a`, `MESTRION_AGENT`, the last successfully used agent in `~/.config/mestrion/config.json`, then the first installed agent in preference order. See [completion setup](docs/keybindings.md#shell-completion).
+
+Run `mestrion update` to query GitHub for the latest release and get installer instructions. This network request happens only when explicitly invoked; the command does not replace the running binary automatically.
+
+## Backup details and safety
+
+See [backup and restore](docs/backup.md), [skills](docs/skills.md), [keybindings and completion](docs/keybindings.md), and [security and privacy](docs/security.md).
+
+**Security summary:** Mestrion writes archives locally with mode `0600`; authentication files are omitted unless `--include-auth` is requested. Mestrion does not upload archives or contact agent providers for backup/restore. Restore validates archive paths and symlink targets before writing. If you opt into context transfer during an agent switch, the exact previewed summary is sent to the newly selected agent provider and may contain sensitive details.
+
+## Development
 
 ```bash
-mestrion                 # new session with the first installed agent in preference order
+make check
 ```
 
-## Usage
-
-```bash
-mestrion                                    # default agent in the current directory
-mestrion --agent claude                     # choose the agent
-mestrion --agent codex -c                   # continue the latest Codex session in this directory
-mestrion --agent gemini --mode plan         # agent-specific mode
-mestrion --resume                           # pick a session interactively
-mestrion -r <session-id>                    # resume a session by ID
-mestrion --agent opencode \
-  --model opencode/deepseek-v4.1-flash-free \
-  --mode build                              # model and mode are agent-specific
-mestrion --preset backend                   # attach a saved skill preset to the first message
-mestrion --dangerously-skip-permissions      # auto-approve permission requests
-mestrion --list-skills                      # list discovered skills and exit
-mestrion --version
-```
-
-### CLI Options
-
-| Option | Description |
-|---|---|
-| `--agent <id>` | Agent profile: `claude` (`claude-code`, `claude-agent-acp`), `codex` (`codex-acp`), `gemini` (`agy`, `antigravity`), `opencode`, or `copilot` (`github-copilot`). Defaults to the first installed agent in preference order |
-| `--bin <path>` | Override the agent binary path |
-| `-c` | Continue the most recent session for the current directory |
-| `--resume` | Choose a session to resume from an interactive picker |
-| `-r <id>` | Resume a session by ID |
-| `--model <id>` | Model ID for the session (agent-specific) |
-| `--mode <id>` | Mode ID for the session (agent-specific) |
-| `--preset <name>` | Attach a saved skill preset to the first message |
-| `--dangerously-skip-permissions` | Auto-approve permission requests and enable native skip mode where supported |
-| `--list-skills` | List discovered skills and exit |
-| `--version` | Print the version and exit |
-| `-h`, `--help` | Show usage and available agents |
-
-## Backup and Restore
-
-Mestrion's differentiator is moving all of your agents to a new PC without losing any session history:
-
-```bash
-mestrion backup                               # all agents -> mestrion-backup-YYYYMMDD-HHMMSS.tar.gz
-mestrion backup -o old-pc.tar.gz              # choose the output file
-mestrion backup -agents claude,codex          # subset of agents (or "all")
-mestrion backup --include-auth                # include login tokens (excluded by default)
-mestrion restore old-pc.tar.gz                # restore into the current home
-mestrion restore --dest /mnt/pc2 --dry-run backup.tar.gz   # preview without writing
-mestrion restore --dest /target --force backup.tar.gz      # overwrite existing files
-```
-
-Backup flags: `-o <file>` (output archive), `-agents <list>` (comma-separated, default all), `--include-auth`, `--force` (overwrite existing archive).
-
-Restore flags: `--dest <dir>` (destination, default user home), `--force` (overwrite existing paths), `--dry-run` (report counts and sizes only).
-
-What goes into the archive (paths relative to the home directory):
-
-| Agent | Archived | Excluded / conditional |
-|---|---|---|
-| **Claude Code** | `~/.claude` (settings, skills, agents/commands, plugins, projects and session transcripts, history) and `~/.claude.json` (global config, MCP servers, project state) | Debug logs, caches, downloads, backups, shell snapshots and session env skipped; `.credentials.json` only with `--include-auth` (macOS Keychain credentials are not archived) |
-| **Codex** | `~/.codex` (`config.toml`, skills, sessions, session index, memories, rules, SQLite state/history, plugins) | Cache, logs, tmp directories, locks/sockets and `vendor_imports`; `auth.json` only with `--include-auth` |
-| **Gemini** | `~/.gemini/config`, `~/.gemini/antigravity-cli` (except `bin`, `log`, `cache`), `~/.gemini/antigravity-acp`, `~/.gemini/settings.json`, `projects.json`, `history` | `oauth_creds.json`, `google_accounts.json`, `acp_token.json` only with `--include-auth` |
-| **OpenCode** | `~/.config/opencode`, `~/.local/share/opencode` (including `opencode.db` and `tool-output`) | Logs, `shell`, `snapshot`, `repos`; `auth.json` only with `--include-auth` |
-| **Copilot** | `~/.copilot` (config, MCP config, `session-state` histories, skills) | Logs and lock files |
-| **Shared** | `~/.agents/skills` and relative symlinks inside archived trees (for example `~/.copilot/skills/*` → `~/.gemini/config/skills/*`) | Symlinks pointing outside the home directory are skipped with a warning |
-
-Notes:
-
-- Archives are gzip-compressed tar files with a `mestrion-backup/v1` manifest (`mestrion-backup.json`).
-- `opencode.db` and Codex `.sqlite` databases are copied with SQLite's online `.backup`; for OpenCode without auth, the `credential`, `account`, and `env_secret` tables are cleared and the database is vacuumed before archiving. If `sqlite3` is missing or fails, the raw file is copied with a warning.
-- Without `--include-auth`, no tokens travel in the archive: log in again on the new machine, or use `--include-auth` (the archive is created with mode `0600`).
-- Run `mestrion restore` on the destination before opening the agents. Claude and Codex session histories, as well as Gemini's `brain/` artifacts and conversation databases, can make full archives large (hundreds of MB compressed for heavy usage).
-- Restore refuses conflicts unless `--force` is given and rejects malicious paths or symlinks that escape the destination home.
-
-## Skills
-
-Mestrion discovers skills from each agent's own locations, with the workspace taking precedence over global roots (the first root defining a name wins). SKILL.md files are read from `<root>/<skill-name>/SKILL.md`; symlinked skill directories are supported.
-
-| Agent | Workspace roots (current directory up to the repo root) | Global roots |
-|---|---|---|
-| **Claude Code** | `.claude/skills` | `~/.claude/skills` |
-| **Codex** | `.agents/skills` | `~/.agents/skills`, `~/.codex/skills` |
-| **Gemini** | `.agents/skills`, `.agent/skills`, `_agents/skills`, `_agent/skills` | `~/.gemini/config/skills`, `~/.gemini/antigravity-cli/skills`, `~/.gemini/antigravity-cli/builtin/skills` |
-| **OpenCode** | `.opencode/skills`, `.claude/skills`, `.agents/skills` | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` |
-| **Copilot** | `.github/skills`, `.agents/skills`, `.claude/skills` | `~/.copilot/skills`, `~/.agents/skills` |
-
-- `Ctrl+S` opens the skill picker: fuzzy search, `Space` toggles items, `Enter` confirms.
-- `Ctrl+A` in the picker saves the current selection as a preset; `Tab` switches to the presets tab, where `Enter` applies and `Ctrl+X` deletes a preset.
-- Typing `/skill-name` in the message attaches the skill inline; `Tab` completes.
-- Each skill is embedded as a resource containing the full `SKILL.md`, once per session.
-- Presets are stored in `~/.config/mestrion/presets.json`.
-
-## Keyboard Shortcuts
-
-- `Enter` / `Alt+Enter` : send message / insert newline.
-- `Esc` : close an overlay, clear suggestions, or cancel the running turn.
-- `Ctrl+R` : open the session picker (`Enter` resumes, arrows navigate).
-- `Ctrl+N` : start a new session.
-- `Ctrl+K` : open the command palette (local and agent slash commands).
-- `Ctrl+L` (or `/modelo`) : open the model picker (`↑`/`↓` selects a model, `←`/`→` adjusts reasoning level when the agent exposes levels, `Enter` applies).
-- `Ctrl+S` : open the skill picker (`Space` toggles, `Enter` confirms, `Tab` switches tabs, `Ctrl+A` saves a preset, `Ctrl+X` deletes a preset).
-- `Shift+Tab` : cycle through the agent's modes (e.g. Claude `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`; Codex `read-only`, `workspace-write`, `agent`, `agent-full-access`; Gemini `default`, `accept-edits`, `auto`, `plan`; Copilot `Agent`, `Plan`, `Autopilot`; OpenCode `build`, `plan`).
-- `Ctrl+T` : show or hide thinking blocks.
-- `Ctrl+O` : show or hide tool outputs.
-- `PgUp` / `PgDn` or mouse wheel : scroll the transcript.
-- `Ctrl+C` : clear the input, cancel the turn, or quit on the second press.
-- `Ctrl+D` : quit.
-- Permission prompt: `Y` or `Enter` allows once, `N` rejects, `1`–`9` picks an option, `Esc` cancels; queued requests show `+N`.
-
-## Development and Testing
-
-```bash
-go test -v -race ./...
-go vet ./...
-```
-
-Makefile targets:
-
-```bash
-make build         # compile bin/mestrion with version, commit, and date via ldflags
-make install       # install to ~/.local/bin/mestrion
-make test          # unit tests
-make test-race     # tests with the race detector
-make coverage      # coverage report (coverage.out + coverage.html)
-make check         # gofmt check + go vet + unit tests
-make lint          # check + golangci-lint if available
-make fmt / tidy    # formatting and go.mod maintenance
-```
-
-### CI and Releases
-
-- **CI** checks formatting, `go vet`, module tidiness, and race tests on pushes to `main`, `develop`, and working branches, and on pull requests.
-- **Release** runs on every push to `main` (and can be dispatched manually): it verifies the code, computes the next SemVer tag from Conventional Commits since the latest `vX.Y.Z` tag (`fix`/`perf` → patch, `feat` → minor, `!` or `BREAKING CHANGE:` → major, other types or docs-only changes do not create a tag), builds Linux, macOS, and Windows binaries for `amd64` and `arm64`, and publishes the tag, archives, and `sha256sum` checksums to GitHub Releases.
-
-## Contributing
-
-This project follows **GitFlow** and [Conventional Commits](https://www.conventionalcommits.org/):
-
-- Primary branches: `main` (releases) and `develop` (integration).
-- Working branches: `feature/*`, `fix/*`, `docs/*`, `ci/*`, `chore/*`.
-- Commit format: `<type>(scope): short imperative description` (e.g., `feat(backup): add gzip archive restore`, `fix(tui): handle flat model lists`). Breaking changes use `!` or a `BREAKING CHANGE:` footer; release tags are derived from these commit types.
-
-## License
-
-Distributed under the **MIT** License. See [LICENSE](LICENSE) for more information.
+Contributions follow GitFlow and Conventional Commits; see [CONTRIBUTING.md](CONTRIBUTING.md). The project is MIT licensed; see [LICENSE](LICENSE).

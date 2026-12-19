@@ -59,3 +59,18 @@ func TestModelNameFallsBackToID(t *testing.T) {
 		t.Errorf("fallback = %q %q", f, l)
 	}
 }
+
+func TestModelSlashCommandAliases(t *testing.T) {
+	m := &Model{}
+	commands := m.localCommands()
+	found := map[string]bool{}
+	for _, command := range commands {
+		found[command.Name] = true
+	}
+	if !found["model"] || !found["modelo"] {
+		t.Fatalf("model command aliases missing: %v", found)
+	}
+	if !m.isLocal("model") || !m.isLocal("modelo") {
+		t.Fatal("model command alias is not recognized as local")
+	}
+}

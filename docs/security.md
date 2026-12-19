@@ -1,0 +1,23 @@
+# Security and privacy
+
+## What is archived
+
+Backups include the supported agent configuration, MCP setup, skills, and session history described in [backup.md](backup.md). Authentication files and tokens are excluded by default. Some SQLite databases are snapshotted online; OpenCode credential tables are scrubbed when authentication is excluded.
+
+With `--include-auth`, supported login files are added to the archive and a warning is shown. They can grant access to accounts: use this only when necessary, encrypt the archive, protect the passphrase or identity file separately, transfer it through a trusted channel, and delete it securely after migration. Archives are created with filesystem mode `0600`.
+
+Use `backup --encrypt` for an age passphrase or `backup --recipient <age-public-key>` for public-key encryption. Restore detects encrypted archives and prompts for the passphrase; `--identity` selects a recipient identity file.
+
+## Local processing
+
+Backup and restore operate on local files. Mestrion does not upload archives, configuration, or session history. The TUI sends user prompts to whichever agent CLI the user selected; that agent may communicate with its provider according to its own behavior and configuration. If the user confirms context transfer while switching agents, the exact previewed summary is sent as the first message to the newly selected agent and may contain sensitive conversation details.
+
+The explicit `mestrion update` command contacts GitHub to read the latest release tag and prints installer guidance. No update check runs at startup, and this request does not include backup or conversation data.
+
+## Restore validation
+
+The archive manifest is versioned. Restore rejects unexpected paths, traversal, duplicate file entries, unsupported entry types, and symlinks whose targets escape the destination home. Existing paths are left untouched unless `--force` is explicitly supplied. Review archives from untrusted sources and use `--dry-run` before restoring them.
+
+## Reporting a vulnerability
+
+Please report security issues privately through [GitHub Security Advisories](https://github.com/winstonajr/mestrion/security/advisories/new), rather than opening a public issue. See [SECURITY.md](../SECURITY.md) for reporting details.

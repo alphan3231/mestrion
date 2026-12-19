@@ -13,16 +13,16 @@ type action struct {
 	run   func(*Model) tea.Cmd
 }
 
-var modeLabels = map[string]string{
-	"default":      "Perguntar",
-	"accept-edits": "Aceitar edições",
-	"auto":         "Automático",
-	"plan":         "Planejar",
-}
-
 func (m *Model) modeLabel(id string) string {
-	if l, ok := modeLabels[id]; ok {
-		return l
+	switch id {
+	case "default":
+		return tr("Ask", "Perguntar")
+	case "accept-edits":
+		return tr("Accept edits", "Aceitar edições")
+	case "auto":
+		return tr("Auto", "Automático")
+	case "plan":
+		return tr("Plan", "Planejar")
 	}
 	for _, md := range m.modes {
 		if md.ID == id && md.Name != "" {
@@ -34,19 +34,20 @@ func (m *Model) modeLabel(id string) string {
 
 func (m *Model) actions() []action {
 	acts := []action{
-		{"modelo", "Trocar modelo", "ctrl+l", (*Model).openModelPicker},
-		{"skills", "Anexar skills", "ctrl+s", func(m *Model) tea.Cmd { m.openPicker(); return nil }},
-		{"sessoes", "Retomar sessão", "ctrl+r", (*Model).openSessions},
-		{"novo", "Nova sessão", "ctrl+n", (*Model).resetSession},
+		{"agent", tr("Switch agent", "Trocar agente"), "ctrl+g", func(m *Model) tea.Cmd { m.openAgentPicker(false); return nil }},
+		{"model", tr("Switch model", "Trocar modelo"), "ctrl+l", (*Model).openModelPicker},
+		{"skills", tr("Attach skills", "Anexar skills"), "ctrl+s", func(m *Model) tea.Cmd { m.openPicker(); return nil }},
+		{tr("sessions", "sessoes"), tr("Resume session", "Retomar sessão"), "ctrl+r", (*Model).openSessions},
+		{tr("new", "novo"), tr("New session", "Nova sessão"), "ctrl+n", (*Model).resetSession},
 	}
 	for _, md := range m.modes {
 		id := md.ID
-		acts = append(acts, action{"", "Modo: " + m.modeLabel(id), "shift+tab", func(m *Model) tea.Cmd { return m.setMode(id) }})
+		acts = append(acts, action{"", tr("Mode: ", "Modo: ") + m.modeLabel(id), "shift+tab", func(m *Model) tea.Cmd { return m.setMode(id) }})
 	}
 	return append(acts,
-		action{"pensamentos", "Mostrar ou ocultar pensamentos", "ctrl+t", func(m *Model) tea.Cmd { m.toggleThoughts(); return nil }},
-		action{"saidas", "Mostrar ou ocultar saídas das ferramentas", "ctrl+o", func(m *Model) tea.Cmd { m.toggleOutput(); return nil }},
-		action{"", "Sair", "ctrl+d", func(*Model) tea.Cmd { return tea.Quit }},
+		action{tr("thoughts", "pensamentos"), tr("Show or hide thinking", "Mostrar ou ocultar pensamentos"), "ctrl+t", func(m *Model) tea.Cmd { m.toggleThoughts(); return nil }},
+		action{tr("outputs", "saidas"), tr("Show or hide tool outputs", "Mostrar ou ocultar saídas das ferramentas"), "ctrl+o", func(m *Model) tea.Cmd { m.toggleOutput(); return nil }},
+		action{"", tr("Quit", "Sair"), "ctrl+d", func(*Model) tea.Cmd { return tea.Quit }},
 	)
 }
 
@@ -57,12 +58,14 @@ func (m *Model) localCommands() []acp.Command {
 			out = append(out, acp.Command{Name: a.slash, Description: a.title})
 		}
 	}
+	out = append(out, acp.Command{Name: "modelo", Description: tr("Switch model", "Trocar modelo")})
+	out = append(out, acp.Command{Name: "agente", Description: tr("Switch agent", "Trocar agente")})
 	return out
 }
 
 func (m *Model) isLocal(name string) bool {
 	for _, a := range m.actions() {
-		if a.slash == name {
+		if a.slash == name || (a.slash == "model" && name == "modelo") || (a.slash == "agent" && name == "agente") {
 			return true
 		}
 	}
@@ -83,7 +86,7 @@ func (m *Model) toggleOutput() {
 
 func (m *Model) openSessions() tea.Cmd {
 	if m.busy {
-		m.flash("Aguarde o turno terminar para trocar de sessão.")
+		m.flash(tr("Wait for the turn to finish before switching sessions.", "Aguarde o turno terminar para trocar de sessão."))
 		return nil
 	}
 	return m.listSessions()

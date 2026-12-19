@@ -66,7 +66,7 @@ func (m *Model) refresh() {
 
 func (m *Model) View() string {
 	if !m.ready {
-		return "\n  Conectando ao " + m.profile.Name + "…"
+		return "\n  " + trf("Connecting to %s…", "Conectando ao %s…", m.profile.Name)
 	}
 	var b strings.Builder
 	b.WriteString(m.header())
@@ -125,6 +125,10 @@ func (m *Model) body() string {
 		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewPalette(min(m.width, 72)))
 	case overlayModel:
 		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewModelPicker(min(m.width, 80), h))
+	case overlayAgents:
+		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewAgentPicker(min(m.width, 80)))
+	case overlayAgentConfirm:
+		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewAgentConfirm(min(m.width, 100), h))
 	}
 	if len(m.tr.entries) == 0 {
 		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.welcome())
@@ -136,14 +140,14 @@ func (m *Model) welcome() string {
 	lines := []string{
 		styleAccent.Render("◍"),
 		styleTitle.Render("mestrion"),
-		styleMuted.Render("Interface de terminal para " + m.profile.Name),
+		styleMuted.Render(tr("Terminal interface for ", "Interface de terminal para ") + m.profile.Name),
 		"",
 	}
 	if m.sessionID == "" {
-		lines = append(lines, spinner(m.frame)+" "+styleMuted.Render("Abrindo sessão…"))
+		lines = append(lines, spinner(m.frame)+" "+styleMuted.Render(tr("Opening session…", "Abrindo sessão…")))
 	} else {
-		left := [][2]string{{"ctrl+k", "comandos"}, {"ctrl+s", "skills"}, {"ctrl+n", "nova sessão"}}
-		right := [][2]string{{"ctrl+l", "modelo"}, {"ctrl+r", "sessões"}, {"ctrl+t", "pensamentos"}}
+		left := [][2]string{{"ctrl+k", tr("commands", "comandos")}, {"ctrl+s", "skills"}, {"ctrl+n", tr("new session", "nova sessão")}}
+		right := [][2]string{{"ctrl+l", tr("model", "modelo")}, {"ctrl+r", tr("sessions", "sessões")}, {"ctrl+g", tr("agent", "agente")}}
 		leftW := 0
 		for _, h := range left {
 			leftW = max(leftW, lipgloss.Width(keyHint(h[0], h[1])))
@@ -182,17 +186,17 @@ func (m *Model) stateParts() (glyph, text string) {
 	switch m.mood() {
 	case moodBusy:
 		if m.sessionID == "" {
-			return spinner(m.frame), styleMuted.Render("abrindo sessão")
+			return spinner(m.frame), styleMuted.Render(tr("opening session", "abrindo sessão"))
 		}
-		return spinner(m.frame), styleSol.Render("trabalhando " + elapsed(time.Since(m.started)))
+		return spinner(m.frame), styleSol.Render(trf("working %s", "trabalhando %s", elapsed(time.Since(m.started))))
 	case moodAsk:
-		return styleSol.Render("◆"), styleSol.Render("aguardando sua resposta")
+		return styleSol.Render("◆"), styleSol.Render(tr("waiting for your answer", "aguardando sua resposta"))
 	case moodErr:
-		return styleErr.Render("✗"), styleErr.Render("algo falhou")
+		return styleErr.Render("✗"), styleErr.Render(tr("something failed", "algo falhou"))
 	case moodDone:
-		return styleOK.Render("✓"), styleOK.Render("concluído")
+		return styleOK.Render("✓"), styleOK.Render(tr("done", "concluído"))
 	}
-	return styleAccent.Render("●"), styleMuted.Render("pronto")
+	return styleAccent.Render("●"), styleMuted.Render(tr("ready", "pronto"))
 }
 
 func (m *Model) statusLine() string {
@@ -240,9 +244,9 @@ func (m *Model) hintLine() string {
 	case m.overlay != overlayNone:
 		return ""
 	case m.busy:
-		hints = keyHints("esc", "cancela o turno", "ctrl+t", "pensamentos", "ctrl+o", "saídas")
+		hints = keyHints("esc", tr("cancels the turn", "cancela o turno"), "ctrl+g", tr("agent", "agente"), "ctrl+t", tr("thinking", "pensamentos"))
 	default:
-		hints = keyHints("enter", "envia", "alt+enter", "nova linha", "ctrl+k", "comandos", "ctrl+l", "modelo", "ctrl+s", "skills")
+		hints = keyHints("enter", tr("send", "envia"), "alt+enter", tr("new line", "nova linha"), "ctrl+k", tr("commands", "comandos"), "ctrl+g", tr("agent", "agente"))
 	}
 	return "  " + ansi.Truncate(hints, max(m.width-2, 0), "…")
 }

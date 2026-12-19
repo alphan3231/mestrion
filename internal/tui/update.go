@@ -17,9 +17,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layout()
 		return m, nil
 	case eventMsg:
+		if msg.client != m.client {
+			return m, nil
+		}
 		m.handleEvent(msg.ev)
 		return m, m.waitEvent()
 	case eventsClosed:
+		if msg.client != m.client {
+			return m, nil
+		}
 		return m, nil
 	case sessionMsg:
 		return m, m.handleSession(msg)
@@ -31,18 +37,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case msg.err != nil:
 			m.failed = true
-			m.tr.error("Erro no turno: " + msg.err.Error())
+			m.tr.error(tr("Turn error: ", "Erro no turno: ") + msg.err.Error())
 		case msg.res.StopReason == "cancelled":
-			m.tr.info("Turno cancelado.")
+			m.tr.info(tr("Turn cancelled.", "Turno cancelado."))
 		default:
 			m.doneUntil = time.Now().Add(3 * time.Second)
 			if msg.res.StopReason != "" && msg.res.StopReason != "end_turn" {
-				m.tr.info("Turno encerrado: " + msg.res.StopReason)
+				m.tr.info(tr("Turn ended: ", "Turno encerrado: ") + msg.res.StopReason)
 			}
 		}
 		m.notice = ""
 		m.refresh()
+		if m.switchAfterPrompt != nil {
+			profile := *m.switchAfterPrompt
+			m.switchAfterPrompt = nil
+			return m, m.startAgent(profile)
+		}
 		return m, nil
+	case agentStartedMsg:
+		return m, m.finishAgentSwitch(msg)
 	case opErrMsg:
 		if msg.err != nil {
 			m.tr.error(msg.err.Error())
@@ -90,7 +103,7 @@ func (m *Model) handleEvent(ev acp.Event) {
 	case acp.ExitEvent:
 		m.busy = false
 		m.failed = true
-		text := "O agente " + m.profile.Name + " encerrou a conexão."
+		text := trf("Agent %s closed the connection.", "O agente %s encerrou a conexão.", m.profile.Name)
 		if ev.Err != nil {
 			text += " " + ev.Err.Error()
 		}
@@ -124,7 +137,7 @@ func (m *Model) autoApprove(ev acp.PermissionEvent) {
 		err = m.client.SelectPermission(ev.ID, id)
 	}
 	if err != nil {
-		m.tr.error("Falha ao aprovar permissão: " + err.Error())
+		m.tr.error(tr("Failed to approve permission: ", "Falha ao aprovar permissão: ") + err.Error())
 	}
 }
 
@@ -175,6 +188,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			cmd = m.updatePalette(msg)
 		case overlayModel:
 			cmd = m.updateModelPicker(msg)
+		case overlayAgents:
+			cmd = m.updateAgentPicker(msg)
+		case overlayAgentConfirm:
+			cmd = m.updateAgentConfirm(msg)
 		}
 		m.layout()
 		return m, cmd
@@ -198,6 +215,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+k":
 		m.openPalette()
 		return m, nil
+	case "ctrl+g":
+		m.openAgentPicker(false)
+		return m, nil
 	case "ctrl+l":
 		return m, m.openModelPicker()
 	case "ctrl+s":
@@ -216,10 +236,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "shift+tab":
 		return m, m.cycleMode()
 	case "pgup":
-		m.vp.HalfViewUp()
+		m.vp.HalfPageUp()
 		return m, nil
 	case "pgdown":
-		m.vp.HalfViewDown()
+		m.vp.HalfPageDown()
 		return m, nil
 	case "tab":
 		if len(m.sugg) > 0 {
@@ -268,7 +288,7 @@ func (m *Model) handleCtrlC() (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	m.quitArm = true
-	m.notice = "Pressione ctrl+c de novo para sair."
+	m.notice = tr("Press ctrl+c again to quit.", "Pressione ctrl+c de novo para sair.")
 	return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return quitResetMsg{} })
 }
 
@@ -282,9 +302,9 @@ func (m *Model) cancelTurn() {
 		return
 	}
 	if err := m.client.Cancel(m.sessionID); err != nil {
-		m.tr.error("Falha ao cancelar: " + err.Error())
+		m.tr.error(tr("Failed to cancel: ", "Falha ao cancelar: ") + err.Error())
 	}
-	m.notice = "Cancelando…"
+	m.notice = tr("Cancelling…", "Cancelando…")
 }
 
 func (m *Model) cycleMode() tea.Cmd {
@@ -297,7 +317,7 @@ func (m *Model) cycleMode() tea.Cmd {
 			next = m.modes[(i+1)%len(m.modes)].ID
 		}
 	}
-	m.flash("Modo: " + m.modeLabel(next))
+	m.flash(tr("Mode: ", "Modo: ") + m.modeLabel(next))
 	return m.setMode(next)
 }
 

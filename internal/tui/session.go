@@ -69,9 +69,9 @@ func (m *Model) applySessionOptions() tea.Cmd {
 func (m *Model) handleSession(msg sessionMsg) tea.Cmd {
 	if msg.err != nil {
 		m.failed = true
-		text := "Falha ao abrir sessão: " + msg.err.Error()
+		text := tr("Failed to open session: ", "Falha ao abrir sessão: ") + msg.err.Error()
 		if m.profile.LoginHint != "" && isAuthError(msg.err) {
-			text += " — faça login com: " + m.profile.LoginHint
+			text += tr(" — log in with: ", " — faça login com: ") + m.profile.LoginHint
 		}
 		m.tr.error(text)
 		m.refresh()
@@ -84,7 +84,7 @@ func (m *Model) handleSession(msg sessionMsg) tea.Cmd {
 	m.tr.finalize()
 	if msg.loaded {
 		m.markReplayedSkills()
-		m.tr.info("Sessão retomada.")
+		m.tr.info(tr("Session resumed.", "Sessão retomada."))
 	}
 	m.refresh()
 	return tea.Batch(m.applySessionOptions(), m.applySkipPermissions())
@@ -118,7 +118,7 @@ func (m *Model) markReplayedSkills() {
 
 func (m *Model) handleSessionsList(msg sessionsListMsg) tea.Cmd {
 	if msg.err != nil {
-		m.tr.error("Falha ao listar sessões: " + msg.err.Error())
+		m.tr.error(tr("Failed to list sessions: ", "Falha ao listar sessões: ") + msg.err.Error())
 		m.refresh()
 		if m.sessionID == "" {
 			return m.newSession()
@@ -132,7 +132,7 @@ func (m *Model) handleSessionsList(msg sessionsListMsg) tea.Cmd {
 				return m.loadSession(s.SessionID, s.Cwd)
 			}
 		}
-		m.tr.info("Nenhuma sessão anterior neste diretório; iniciando uma nova.")
+		m.tr.info(tr("No previous session in this directory; starting a new one.", "Nenhuma sessão anterior neste diretório; iniciando uma nova."))
 		return m.newSession()
 	}
 	m.sessions.open(msg.list, m.opts.Cwd)
@@ -143,7 +143,7 @@ func (m *Model) handleSessionsList(msg sessionsListMsg) tea.Cmd {
 
 func (m *Model) resetSession() tea.Cmd {
 	if m.busy {
-		m.flash("Aguarde o turno terminar para abrir outra sessão.")
+		m.flash(tr("Wait for the turn to finish before opening another session.", "Aguarde o turno terminar para abrir outra sessão."))
 		return nil
 	}
 	m.tr.reset()
@@ -158,7 +158,7 @@ func (m *Model) setModel(id string) tea.Cmd {
 	m.modelID = id
 	fam, level := m.modelName()
 	label := strings.TrimSpace(fam + " " + level)
-	m.flash("Modelo: " + label)
+	m.flash(tr("Model: ", "Modelo: ") + label)
 	p, c, sid := m.profile, m.client, m.sessionID
 	if sid == "" {
 		m.opts.Model = id

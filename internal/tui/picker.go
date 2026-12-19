@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -31,12 +30,12 @@ func newPickerState() pickerState {
 	f := textinput.New()
 	f.Prompt = "⌕ "
 	f.PromptStyle = styleAccent
-	f.Placeholder = "filtrar"
+	f.Placeholder = tr("filter", "filtrar")
 	f.PlaceholderStyle = styleFaint
 	n := textinput.New()
-	n.Prompt = "salvar como  "
+	n.Prompt = tr("save as  ", "salvar como  ")
 	n.PromptStyle = styleAccent
-	n.Placeholder = "nome do preset"
+	n.Placeholder = tr("preset name", "nome do preset")
 	n.PlaceholderStyle = styleFaint
 	n.CharLimit = 40
 	return pickerState{filter: f, name: n}
@@ -99,7 +98,7 @@ func (m *Model) updatePicker(msg tea.KeyMsg) tea.Cmd {
 				if err := m.presets.Set(name, m.pending); err != nil {
 					m.flash(err.Error())
 				} else {
-					m.flash(fmt.Sprintf("Preset %q salvo com %d skills.", name, len(m.pending)))
+					m.flash(trf("Preset %q saved with %d skills.", "Preset %q salvo com %d skills.", name, len(m.pending)))
 				}
 			}
 			m.pk.naming = false
@@ -145,7 +144,7 @@ func (m *Model) updatePicker(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	case "ctrl+a":
 		if len(m.pending) == 0 {
-			m.flash("Selecione skills antes de salvar um preset.")
+			m.flash(tr("Select skills before saving a preset.", "Selecione skills antes de salvar um preset."))
 			return nil
 		}
 		m.pk.naming = true
@@ -178,7 +177,7 @@ func (m *Model) applyPreset() {
 	name := m.pk.presets[m.pk.matches[m.pk.cursor]]
 	before := len(m.pending)
 	m.addPending(m.presets.Get(name)...)
-	m.flash(fmt.Sprintf("Preset %q: %d skills adicionadas.", name, len(m.pending)-before))
+	m.flash(trf("Preset %q: %d skills added.", "Preset %q: %d skills adicionadas.", name, len(m.pending)-before))
 }
 
 func padRight(s string, width int) string {
@@ -218,20 +217,17 @@ func (m *Model) viewPicker(w, h int) string {
 	tabs := []string{"skills", "presets"}
 	active := int(m.pk.tab)
 	head := tabHeader(tabs, active)
-	count := fmt.Sprintf("%d selecionadas", len(m.pending))
-	if len(m.pending) == 1 {
-		count = "1 selecionada"
-	}
+	count := trf("%d selected", "%d selecionadas", len(m.pending))
 	head = headerLine(head, styleMuted.Render(count), inner)
 
 	filterLine := "  " + m.pk.filter.View()
-	help := keyHints("espaço", "marca", "enter", "confirma", "tab", "presets", "ctrl+a", "salva", "ctrl+x", "limpa", "esc", "fecha")
+	help := keyHints("space", tr("mark", "marca"), "enter", tr("confirm", "confirma"), "tab", "presets", "ctrl+a", tr("save", "salva"), "ctrl+x", tr("clear", "limpa"), "esc", tr("close", "fecha"))
 	if m.pk.tab == tabPresets {
-		help = keyHints("enter", "aplica e fecha", "espaço", "aplica", "ctrl+x", "apaga preset", "tab", "skills", "esc", "fecha")
+		help = keyHints("enter", tr("apply and close", "aplica e fecha"), "space", tr("apply", "aplica"), "ctrl+x", tr("delete preset", "apaga preset"), "tab", "skills", "esc", tr("close", "fecha"))
 	}
 	if m.pk.naming {
 		filterLine = "  " + m.pk.name.View()
-		help = keyHints("enter", "salva", "esc", "cancela")
+		help = keyHints("enter", tr("save", "salva"), "esc", tr("cancel", "cancela"))
 	}
 	help = "  " + ansi.Truncate(help, max(inner-2, 10), "…")
 
@@ -257,14 +253,14 @@ func (m *Model) viewPicker(w, h int) string {
 			desc := padRight(ansi.Truncate(s.Description, descW, "…"), descW)
 			tag := ""
 			if m.loaded[s.Name] && tagW > 0 {
-				tag = padRight(styleOK.Render("✓ carregada"), tagW)
+				tag = padRight(styleOK.Render(tr("✓ loaded", "✓ carregada")), tagW)
 			} else if tagW > 0 {
 				tag = strings.Repeat(" ", tagW)
 			}
 			rows = append(rows, mark+" "+name+"  "+styleMuted.Render(desc)+tag)
 		}
 		if len(rows) == 0 {
-			rows = append(rows, styleMuted.Render("Nenhuma skill encontrada."))
+			rows = append(rows, styleMuted.Render(tr("No skills found.", "Nenhuma skill encontrada.")))
 		}
 	} else {
 		nameW := 0
@@ -278,7 +274,7 @@ func (m *Model) viewPicker(w, h int) string {
 			rows = append(rows, styleBold.Render(padRight(name, nameW))+"  "+styleMuted.Render(list))
 		}
 		if len(rows) == 0 {
-			rows = append(rows, styleMuted.Render("Nenhum preset. Marque skills e use ctrl+a para salvar."))
+			rows = append(rows, styleMuted.Render(tr("No presets. Mark skills and press ctrl+a to save.", "Nenhum preset. Marque skills e use ctrl+a para salvar.")))
 		}
 	}
 	listH := min(max(len(rows), 3), max(h-6, 3))
