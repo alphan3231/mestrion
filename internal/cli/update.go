@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,4 +102,151 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, endpoint strin
 		return "", errors.New(i18n.T("GitHub returned an empty release tag", "o GitHub retornou uma tag de release vazia"))
 	}
 	return release.TagName, nil
+}
+
+func automaticUpdateCheck() func(context.Context) (string, error) {
+	if updateChecksDisabled() {
+		return nil
+	}
+	return checkForUpdate
+}
+
+func updateChecksDisabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MESTRION_NO_UPDATE"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func checkForUpdate(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	tag, err := fetchLatestRelease(ctx, http.DefaultClient, latestReleaseAPI)
+	if err != nil {
+		return "", err
+	}
+	if !isNewerRelease(tag, version.Version) {
+		return "", nil
+	}
+	return tag, nil
+}
+
+type releaseVersion struct {
+	core          [3]uint64
+	prerelease    []string
+	hasPrerelease bool
+}
+
+func isNewerRelease(latest, current string) bool {
+	latestVersion, ok := parseReleaseVersion(latest)
+	if !ok {
+		return false
+	}
+	currentVersion, ok := parseReleaseVersion(current)
+	if !ok {
+		return true
+	}
+	for i := range latestVersion.core {
+		if latestVersion.core[i] != currentVersion.core[i] {
+			return latestVersion.core[i] > currentVersion.core[i]
+		}
+	}
+	switch {
+	case !latestVersion.hasPrerelease && currentVersion.hasPrerelease:
+		return true
+	case latestVersion.hasPrerelease && !currentVersion.hasPrerelease:
+		return false
+	case !latestVersion.hasPrerelease:
+		return false
+	}
+	return comparePrerelease(latestVersion.prerelease, currentVersion.prerelease) > 0
+}
+
+func parseReleaseVersion(value string) (releaseVersion, bool) {
+	value = strings.TrimPrefix(strings.TrimSpace(value), "v")
+	if value == "" {
+		return releaseVersion{}, false
+	}
+	value, _, _ = strings.Cut(value, "+")
+	coreText, prereleaseText, hasPrerelease := strings.Cut(value, "-")
+	core := strings.Split(coreText, ".")
+	if len(core) != 3 {
+		return releaseVersion{}, false
+	}
+	parsed := releaseVersion{hasPrerelease: hasPrerelease}
+	for i, part := range core {
+		if part == "" || (len(part) > 1 && part[0] == '0') {
+			return releaseVersion{}, false
+		}
+		number, err := strconv.ParseUint(part, 10, 64)
+		if err != nil {
+			return releaseVersion{}, false
+		}
+		parsed.core[i] = number
+	}
+	if hasPrerelease {
+		parsed.prerelease = strings.Split(prereleaseText, ".")
+		for _, identifier := range parsed.prerelease {
+			if identifier == "" {
+				return releaseVersion{}, false
+			}
+			numeric := true
+			for _, r := range identifier {
+				if !((r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || r == '-') {
+					return releaseVersion{}, false
+				}
+				if r < '0' || r > '9' {
+					numeric = false
+				}
+			}
+			if numeric && len(identifier) > 1 && identifier[0] == '0' {
+				return releaseVersion{}, false
+			}
+		}
+	}
+	return parsed, true
+}
+
+func comparePrerelease(a, b []string) int {
+	for i := 0; i < min(len(a), len(b)); i++ {
+		aNumeric, bNumeric := numericIdentifier(a[i]), numericIdentifier(b[i])
+		switch {
+		case aNumeric && bNumeric && a[i] != b[i]:
+			if len(a[i]) > len(b[i]) || (len(a[i]) == len(b[i]) && a[i] > b[i]) {
+				return 1
+			}
+			return -1
+		case aNumeric && !bNumeric:
+			return -1
+		case !aNumeric && bNumeric:
+			return 1
+		case !aNumeric && !bNumeric && a[i] != b[i]:
+			if a[i] > b[i] {
+				return 1
+			}
+			return -1
+		}
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	return 0
+}
+
+func numericIdentifier(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
