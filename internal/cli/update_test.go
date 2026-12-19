@@ -75,6 +75,49 @@ func TestLatestReleaseRejectsBadResponses(t *testing.T) {
 	}
 }
 
+func TestIsNewerRelease(t *testing.T) {
+	tests := []struct {
+		name    string
+		latest  string
+		current string
+		want    bool
+	}{
+		{"new patch", "v1.2.4", "v1.2.3", true},
+		{"new major", "v2.0.0", "v1.9.9", true},
+		{"same version", "v1.2.3", "1.2.3", false},
+		{"older release", "v1.2.2", "v1.2.3", false},
+		{"stable after prerelease", "v1.2.3", "v1.2.3-rc.1", true},
+		{"newer prerelease", "v1.2.3-rc.2", "v1.2.3-rc.1", true},
+		{"numeric prerelease ordering", "v1.2.3-rc.10", "v1.2.3-rc.2", true},
+		{"large numeric prerelease ordering", "v1.2.3-rc.18446744073709551616", "v1.2.3-rc.9", true},
+		{"older prerelease", "v1.2.3-alpha", "v1.2.3-beta", false},
+		{"development build", "v1.2.3", "dev", true},
+		{"invalid latest tag", "not-a-version", "v1.2.3", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isNewerRelease(tc.latest, tc.current); got != tc.want {
+				t.Fatalf("isNewerRelease(%q, %q) = %t, want %t", tc.latest, tc.current, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAutomaticUpdateCheckCanBeDisabled(t *testing.T) {
+	for _, value := range []string{"1", "true", "yes", "on"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("MESTRION_NO_UPDATE", value)
+			if check := automaticUpdateCheck(); check != nil {
+				t.Fatal("automatic update check should be disabled")
+			}
+		})
+	}
+	t.Setenv("MESTRION_NO_UPDATE", "0")
+	if check := automaticUpdateCheck(); check == nil {
+		t.Fatal("automatic update check should be enabled")
+	}
+}
+
 func setUpdateTestLanguage(t *testing.T) {
 	t.Helper()
 	if err := i18n.SetOverride("en"); err != nil {
