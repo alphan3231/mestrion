@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +16,21 @@ import (
 	"github.com/winstonajr/mestrion/internal/agent"
 	"github.com/winstonajr/mestrion/internal/backup"
 )
+
+type failingWriter struct {
+	err error
+}
+
+func (w failingWriter) Write([]byte) (int, error) {
+	return 0, w.err
+}
+
+func TestWriteOutputLinePropagatesWriterError(t *testing.T) {
+	want := errors.New("output failed")
+	if err := writeOutputLine(failingWriter{err: want}, "output"); !errors.Is(err, want) {
+		t.Fatalf("writeOutputLine() error = %v, want %v", err, want)
+	}
+}
 
 func TestLanguageArgs(t *testing.T) {
 	tests := []struct {

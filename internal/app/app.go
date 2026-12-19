@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -33,7 +34,7 @@ type Config struct {
 }
 
 // Run starts the ACP agent and runs the terminal interface until it exits.
-func Run(ctx context.Context, cfg Config) error {
+func Run(ctx context.Context, cfg Config) (retErr error) {
 	all := skills.Discover(cfg.Profile.SkillRoots(cfg.Cwd, cfg.Home))
 
 	if cfg.ListSkills {
@@ -42,7 +43,9 @@ func Run(ctx context.Context, cfg Config) error {
 			out = os.Stdout
 		}
 		for _, s := range all {
-			fmt.Fprintf(out, "%-32s %s\n", s.Name, s.Description)
+			if _, err := fmt.Fprintf(out, "%-32s %s\n", s.Name, s.Description); err != nil {
+				return fmt.Errorf(i18n.T("write skill list: %w", "gravar lista de skills: %w"), err)
+			}
 		}
 		return nil
 	}
@@ -67,7 +70,11 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	defer client.Close()
+	defer func() {
+		if err := client.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("close agent connection: %w", "fechar conexão do agente: %w"), err))
+		}
+	}()
 
 	initCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

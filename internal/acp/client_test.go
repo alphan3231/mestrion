@@ -89,7 +89,7 @@ func TestUpdatesAndPermissionFlow(t *testing.T) {
 	}()
 
 	var gotText, gotPerm bool
-	for !(gotText && gotPerm) {
+	for !gotText || !gotPerm {
 		select {
 		case ev := <-c.Events():
 			switch ev := ev.(type) {
