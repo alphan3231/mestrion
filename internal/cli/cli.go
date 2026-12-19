@@ -31,7 +31,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 
 	var (
-		agentID     = fs.String("agent", agent.Default().ID, "agente ACP (melhor→pior): "+agent.Summary())
+		agentID     = fs.String("agent", agent.Default().ID, "agente ACP (mais usado→menos usado): "+agent.Summary())
 		bin         = fs.String("bin", "", "caminho do binário do agente (padrão do perfil)")
 		cont        = fs.Bool("c", false, "continua a sessão mais recente deste diretório")
 		resume      = fs.String("r", "", "retoma a sessão pelo ID")

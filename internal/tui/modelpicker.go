@@ -28,13 +28,30 @@ type modelPicker struct {
 	flat   bool
 }
 
-var levelRank = map[string]int{"Low": 0, "Medium": 1, "High": 2, "Extra": 3}
+var levelRank = map[string]int{"Minimal": 0, "Low": 1, "Medium": 2, "High": 3, "Extra": 4, "Max": 5, "Ultra": 6}
 
-func levelLabel(s string) string {
-	if s == "XHigh" {
-		return "Extra"
+// canonicalLevel normalizes reasoning-level suffixes such as "high",
+// "xhigh" or "ultra" to the labels shown in the picker. It reports false
+// for parenthesized text that is not a reasoning level (for example
+// "Default (recommended)"), so those names stay flat models.
+func canonicalLevel(s string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "minimal":
+		return "Minimal", true
+	case "low":
+		return "Low", true
+	case "medium", "med":
+		return "Medium", true
+	case "high":
+		return "High", true
+	case "xhigh", "extra", "extra high":
+		return "Extra", true
+	case "max":
+		return "Max", true
+	case "ultra":
+		return "Ultra", true
 	}
-	return s
+	return "", false
 }
 
 func splitModelName(name string) (fam, level string) {
@@ -42,7 +59,11 @@ func splitModelName(name string) (fam, level string) {
 	if i < 0 || !strings.HasSuffix(name, ")") {
 		return name, ""
 	}
-	return name[:i], levelLabel(name[i+2 : len(name)-1])
+	level, ok := canonicalLevel(name[i+2 : len(name)-1])
+	if !ok {
+		return name, ""
+	}
+	return name[:i], level
 }
 
 func buildFamilies(models []acp.Model) []family {

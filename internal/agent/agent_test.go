@@ -7,11 +7,87 @@ import (
 	"github.com/winstonajr/mestrion/internal/acp"
 )
 
-func TestAllOrdersBestToWorst(t *testing.T) {
+func TestAllOrdersMostToLeastUsed(t *testing.T) {
 	got := Names()
-	want := []string{"opencode", "gemini", "copilot"}
+	want := []string{"claude", "codex", "gemini", "opencode", "copilot"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Names() = %v, want %v", got, want)
+	}
+}
+
+func TestLookupAliases(t *testing.T) {
+	cases := map[string]string{
+		"claude":         "claude",
+		"claude-code":    "claude",
+		"codex":          "codex",
+		"codex-acp":      "codex",
+		"gemini":         "gemini",
+		"agy":            "gemini",
+		"antigravity":    "gemini",
+		"opencode":       "opencode",
+		"copilot":        "copilot",
+		"github-copilot": "copilot",
+	}
+	for input, want := range cases {
+		p, ok := Lookup(input)
+		if !ok || p.ID != want {
+			t.Errorf("Lookup(%q) = %q, %v; want %q", input, p.ID, ok, want)
+		}
+	}
+}
+
+func TestNormalizeClaudeUsesConfigOptionModels(t *testing.T) {
+	st := acp.SessionState{
+		SessionID: "c1",
+		Modes: &struct {
+			CurrentModeID  string     `json:"currentModeId"`
+			AvailableModes []acp.Mode `json:"availableModes"`
+		}{
+			CurrentModeID: "auto",
+			AvailableModes: []acp.Mode{
+				{ID: "default", Name: "Manual"},
+				{ID: "plan", Name: "Plan"},
+				{ID: "auto", Name: "Auto"},
+			},
+		},
+		ConfigOptions: []acp.ConfigOption{
+			{
+				ID: "model", Category: "model", CurrentValue: "default",
+				Options: []acp.SelectOption{
+					{Value: "default", Name: "Default (recommended)"},
+					{Value: "sonnet", Name: "Sonnet 5.5"},
+				},
+			},
+			{
+				ID: "mode", Category: "mode", CurrentValue: "auto",
+				Options: []acp.SelectOption{{Value: "auto", Name: "Auto"}},
+			},
+		},
+	}
+	got := Claude().Normalize(st)
+	if len(got.Models) != 2 || got.CurrentModel != "default" || got.Models[0].Name != "Default (recommended)" {
+		t.Fatalf("models = %+v current = %q", got.Models, got.CurrentModel)
+	}
+	if len(got.Modes) != 3 || got.CurrentMode != "auto" {
+		t.Fatalf("modes = %+v current = %q", got.Modes, got.CurrentMode)
+	}
+}
+
+func TestApplyConfigCodexResolvesVariant(t *testing.T) {
+	cur := State{
+		Models: []acp.Model{
+			{ModelID: "gpt-6-astra[ultra]", Name: "6 Astra (ultra)"},
+			{ModelID: "gpt-6-luna[low]", Name: "6 Luna (low)"},
+			{ModelID: "gpt-6-luna[high]", Name: "6 Luna (high)"},
+		},
+		CurrentModel: "gpt-6-astra[ultra]",
+	}
+	got := Codex().ApplyConfig(cur, []acp.ConfigOption{
+		{ID: "model", Category: "model", CurrentValue: "gpt-6-luna"},
+		{ID: "reasoning_effort", Category: "thought_level", CurrentValue: "high"},
+	})
+	if got.CurrentModel != "gpt-6-luna[high]" {
+		t.Fatalf("CurrentModel = %q", got.CurrentModel)
 	}
 }
 

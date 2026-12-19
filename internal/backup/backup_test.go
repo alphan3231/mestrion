@@ -83,6 +83,21 @@ func buildFakeHome(t *testing.T) string {
 	writeFile(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), `{}`)
 	writeFile(t, filepath.Join(home, ".gemini/oauth_creds.json"), `{"token":"secret"}`)
 	writeFile(t, filepath.Join(home, ".gemini/history/one.jsonl"), "{}")
+	// Claude Code
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), `{"model":"sonnet"}`)
+	writeFile(t, filepath.Join(home, ".claude/skills/review/SKILL.md"), "# Review")
+	writeFile(t, filepath.Join(home, ".claude/projects/-repo/session.jsonl"), `{"type":"user"}`+"\n")
+	writeFile(t, filepath.Join(home, ".claude/debug/log.txt"), "noise")
+	writeFile(t, filepath.Join(home, ".claude/.credentials.json"), `{"token":"secret"}`)
+	writeFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers":{"ai-memory":{}}}`)
+	// Codex
+	writeFile(t, filepath.Join(home, ".codex/config.toml"), "model = \"gpt-6-luna\"\n")
+	writeFile(t, filepath.Join(home, ".codex/sessions/2026/rollout.jsonl"), `{"type":"session"}`+"\n")
+	writeFile(t, filepath.Join(home, ".codex/skills/custom/SKILL.md"), "# Custom")
+	writeFile(t, filepath.Join(home, ".codex/auth.json"), `{"token":"secret"}`)
+	writeFile(t, filepath.Join(home, ".codex/cache/big.bin"), "noise")
+	writeFile(t, filepath.Join(home, ".codex/logs_2.sqlite"), "log-noise")
+	writeFile(t, filepath.Join(home, ".codex/models_cache.json"), "{}")
 	// Shared + symlinked skills
 	writeFile(t, filepath.Join(home, ".agents/skills/shared/SKILL.md"), "# Shared")
 	if err := os.MkdirAll(filepath.Join(home, ".copilot/skills"), 0o755); err != nil {
@@ -99,8 +114,10 @@ func buildFakeHome(t *testing.T) string {
 	// OpenCode SQLite database with tokens and session history.
 	sqlite, err := exec.LookPath("sqlite3")
 	if err != nil {
+		writeFile(t, filepath.Join(home, ".codex/state_1.sqlite"), "fake-sqlite")
 		return home
 	}
+	writeFile(t, filepath.Join(home, ".codex/state_1.sqlite-wal"), "wal-noise")
 	db := filepath.Join(home, ".local/share/opencode/opencode.db")
 	script := `
 CREATE TABLE account(id TEXT PRIMARY KEY, email TEXT);
@@ -116,6 +133,15 @@ INSERT INTO session VALUES ('s1','minha sessão');
 	cmd.Stdin = strings.NewReader(script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("sqlite setup: %v: %s", err, out)
+	}
+	codexDB := filepath.Join(home, ".codex/state_1.sqlite")
+	cmd = exec.Command(sqlite, codexDB)
+	cmd.Stdin = strings.NewReader(`
+CREATE TABLE threads(id TEXT PRIMARY KEY, title TEXT);
+INSERT INTO threads VALUES ('t1','codex session');
+`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("codex sqlite setup: %v: %s", err, out)
 	}
 	return home
 }
@@ -140,6 +166,13 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	for _, banned := range []string{
 		"files/.local/share/opencode/auth.json",
 		"files/.gemini/oauth_creds.json",
+		"files/.claude/.credentials.json",
+		"files/.claude/debug/log.txt",
+		"files/.codex/auth.json",
+		"files/.codex/cache/big.bin",
+		"files/.codex/logs_2.sqlite",
+		"files/.codex/models_cache.json",
+		"files/.codex/state_1.sqlite-wal",
 		"files/.local/share/opencode/log/opencode.log",
 		"files/.local/share/opencode/opencode.db-wal",
 		"files/.local/share/opencode/opencode.db-shm",
@@ -160,6 +193,14 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 		"files/.gemini/config/skills/eng/SKILL.md",
 		"files/.gemini/antigravity-cli/conversations/abc.db",
 		"files/.gemini/history/one.jsonl",
+		"files/.claude/settings.json",
+		"files/.claude/skills/review/SKILL.md",
+		"files/.claude/projects/-repo/session.jsonl",
+		"files/.claude.json",
+		"files/.codex/config.toml",
+		"files/.codex/sessions/2026/rollout.jsonl",
+		"files/.codex/skills/custom/SKILL.md",
+		"files/.codex/state_1.sqlite",
 		"files/.agents/skills/shared/SKILL.md",
 	} {
 		if _, ok := files[want]; !ok {
@@ -169,7 +210,7 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	if got := files["files/.copilot/skills/eng"]; got != "->../../.gemini/config/skills/eng" {
 		t.Errorf("symlink target = %q", got)
 	}
-	if len(manifest.Agents) < 4 {
+	if len(manifest.Agents) < 6 {
 		t.Errorf("manifest agents = %+v", manifest.Agents)
 	}
 
@@ -224,6 +265,10 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 		".copilot/session-state/cb0ee2f6/events.jsonl",
 		".gemini/config/skills/eng/SKILL.md",
 		".gemini/history/one.jsonl",
+		".claude/settings.json",
+		".claude.json",
+		".codex/config.toml",
+		".codex/sessions/2026/rollout.jsonl",
 		".agents/skills/shared/SKILL.md",
 	} {
 		if _, err := os.Stat(filepath.Join(dest, rel)); err != nil {
@@ -265,6 +310,12 @@ func TestCreateKeepsAuthWhenRequested(t *testing.T) {
 	}
 	if _, ok := files["files/.local/share/opencode/auth.json"]; !ok {
 		t.Errorf("opencode auth missing with IncludeAuth")
+	}
+	if _, ok := files["files/.claude/.credentials.json"]; !ok {
+		t.Errorf("claude credentials missing with IncludeAuth")
+	}
+	if _, ok := files["files/.codex/auth.json"]; !ok {
+		t.Errorf("codex auth missing with IncludeAuth")
 	}
 	if len(res.Warnings) == 0 {
 		// The outside-home symlink should at least have been reported.

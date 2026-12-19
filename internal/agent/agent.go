@@ -38,7 +38,8 @@ type Profile struct {
 	SkipPermissionsConfig map[string]string
 
 	// ConfigOptions selects models and modes through session/set_config_option
-	// instead of session/set_model and session/set_mode.
+	// instead of session/set_model and session/set_mode. OpenCode and Claude
+	// expose model selection only as config options.
 	ConfigOptions bool
 
 	// BackupEntries lists the home-relative files and directories that hold
@@ -66,20 +67,14 @@ var SharedBackupEntries = []BackupEntry{
 	{Path: ".agents/skills"},
 }
 
-// All returns the built-in profiles ordered best to worst by the AkitaOnRails
-// LLM Benchmark v5 (Nov 2026), the most recent public ranking:
-//
-//   - OpenCode: its default model, DeepSeek V4.1 Flash, passed the quality
-//     gate with zero nudges at #3 on the cost leaderboard (US$ 0.56).
-//   - Gemini (agy): Gemini 4 Hydrogen passed at #4 (US$ 1.89) and the default
-//     Gemini 4 Neon at #8 (US$ 3.10), also with zero nudges.
-//   - Copilot: not benchmarked, and its default "auto" routes to
-//     Claude/GPT models (Sonnet 5.5 #6 at US$ 2.14, GPT-6.2 Sol #5 at
-//     US$ 2.02), so it sits behind OpenCode's default and Gemini.
-func All() []Profile { return []Profile{OpenCode(), Gemini(), Copilot()} }
+// All returns the built-in profiles ordered from most to least used:
+// Claude Code, Codex, Gemini, OpenCode and GitHub Copilot.
+func All() []Profile {
+	return []Profile{Claude(), Codex(), Gemini(), OpenCode(), Copilot()}
+}
 
-// Default returns the best-ranked installed profile, or the top-ranked one
-// when none of the binaries are on PATH.
+// Default returns the first installed profile in preference order, or the
+// top-ranked one when none of the binaries are on PATH.
 func Default() Profile {
 	for _, p := range All() {
 		if p.Installed() {
@@ -130,6 +125,10 @@ func Lookup(id string) (Profile, bool) {
 		return Default(), true
 	}
 	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "claude", "claude-code", "claude-agent-acp":
+		return Claude(), true
+	case "codex", "codex-acp":
+		return Codex(), true
 	case "gemini", "agy", "antigravity":
 		return Gemini(), true
 	case "copilot", "github-copilot":
@@ -249,10 +248,16 @@ func (p Profile) ApplyConfig(cur State, opts []acp.ConfigOption) State {
 		} else {
 			// Gemini reports the model family ("gemini-4-neon") in the config
 			// option and the reasoning level ("high") separately, while the
-			// real model IDs are "gemini-4-neon-high".
+			// real model IDs are "gemini-4-neon-high". Codex uses variant IDs
+			// such as "gpt-6-luna[high]".
 			id := modelOpt.CurrentValue
-			if !hasModel(cur.Models, id) && level != "" && hasModel(cur.Models, id+"-"+level) {
-				id += "-" + level
+			if !hasModel(cur.Models, id) && level != "" {
+				for _, candidate := range []string{id + "-" + level, id + "[" + strings.ToLower(level) + "]"} {
+					if hasModel(cur.Models, candidate) {
+						id = candidate
+						break
+					}
+				}
 			}
 			if hasModel(cur.Models, id) || len(cur.Models) == 0 {
 				cur.CurrentModel = id

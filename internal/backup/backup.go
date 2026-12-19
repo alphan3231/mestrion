@@ -357,12 +357,13 @@ func buildPlan(home string, opts Options, tmpDir string) ([]*owner, []planItem, 
 					base.link = link
 					add(o, base, true)
 				case info.Mode().IsRegular():
-					if entry.SQLite && strings.HasSuffix(d.Name(), ".db") && sqliteBin != "" {
+					if entry.SQLite && isSQLiteFile(d.Name()) && sqliteBin != "" {
 						snap, size, snapErr := snapshotSQLite(sqliteBin, p, tmpDir, relSlash == ".local/share/opencode/opencode.db" && !opts.IncludeAuth)
 						if snapErr == nil {
 							seen[relSlash] = true
 							skipCompanion[relSlash+"-shm"] = true
 							skipCompanion[relSlash+"-wal"] = true
+							skipCompanion[relSlash+"-journal"] = true
 							base.typ = tar.TypeReg
 							base.src = snap
 							base.size = size
@@ -396,6 +397,14 @@ func cleanHomeRel(p string) string {
 		return ""
 	}
 	return p
+}
+
+func isSQLiteFile(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".db", ".sqlite", ".sqlite3":
+		return true
+	}
+	return false
 }
 
 func skipTransient(name string) bool {
