@@ -1,0 +1,125 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/winstonajr/mestrion/internal/acp"
+	"github.com/winstonajr/mestrion/internal/agent"
+)
+
+func TestViewsFitCommonTerminalSizes(t *testing.T) {
+	sizes := []struct {
+		width  int
+		height int
+	}{
+		{40, 12},
+		{64, 18},
+		{80, 24},
+		{120, 40},
+	}
+
+	for _, size := range sizes {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			m := New(agent.Claude(), nil, Options{Cwd: t.TempDir()}, nil, nil)
+			m.sessionID = "session"
+			m.modelID = "claude-sonnet"
+			m.mode = "code"
+			m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+
+			assertViewFits(t, m, size.width, size.height)
+
+			m.overlay = overlayThemes
+			assertViewFits(t, m, size.width, size.height)
+
+			m.models = testModels
+			m.openModelPicker()
+			assertViewFits(t, m, size.width, size.height)
+
+			m.openAgentPicker(false)
+			assertViewFits(t, m, size.width, size.height)
+
+			m.overlay = overlayAgentConfirm
+			m.agents.selected = agent.Codex()
+			assertViewFits(t, m, size.width, size.height)
+			m.agents.carryContext = true
+			m.agents.contextText = makeContextSummary([]*entry{
+				{kind: kindUser, text: "Update `internal/tui/view.go` and keep the compact status visible."},
+				{kind: kindAgent, text: strings.Repeat("Context from the current conversation. ", 20)},
+			})
+			assertViewFits(t, m, size.width, size.height)
+			m.agents.carryContext = false
+
+			m.overlay = overlaySkills
+			assertViewFits(t, m, size.width, size.height)
+
+			m.overlay = overlaySessions
+			assertViewFits(t, m, size.width, size.height)
+
+			m.overlay = overlayPalette
+			assertViewFits(t, m, size.width, size.height)
+
+			req := acp.PermissionRequest{}
+			req.ToolCall.Title = "Run a command that needs approval"
+			req.Options = []acp.PermissionOption{
+				{Name: "Allow once"},
+				{Name: "Allow for this session"},
+				{Name: "Reject"},
+				{Name: "Always allow"},
+			}
+			m.perms = []acp.PermissionEvent{{Params: req}}
+			m.overlay = overlayPermission
+			assertViewFits(t, m, size.width, size.height)
+
+			m.overlay = overlayNone
+			m.tr.appendText(kindUser, "", "A task in the current conversation")
+			m.tr.appendText(kindAgent, "", strings.Repeat("A response that wraps across the transcript. ", 20))
+			m.refresh()
+			assertViewFits(t, m, size.width, size.height)
+
+			m.sugg = make([]acp.Command, 10)
+			for i := range m.sugg {
+				m.sugg[i] = acp.Command{Name: fmt.Sprintf("command-%d", i), Description: "A command suggestion"}
+			}
+			m.suggIdx = len(m.sugg) - 1
+			m.layout()
+			assertViewFits(t, m, size.width, size.height)
+		})
+	}
+}
+
+func assertViewFits(t *testing.T, m *Model, width, height int) {
+	t.Helper()
+	lines := strings.Split(m.View(), "\n")
+	if len(lines) > height {
+		panelRows := 0
+		panelView := ""
+		switch m.overlay {
+		case overlayModel:
+			panelView = m.viewModelPicker(min(m.contentWidth(), 80), m.vp.Height)
+			panelRows = rowCount(panelView)
+		case overlayAgentConfirm:
+			panelView = m.viewAgentConfirm(m.contentWidth(), m.vp.Height)
+			panelRows = rowCount(panelView)
+		}
+		t.Errorf("overlay %d rendered %d lines in a %d-line terminal (body=%d/%d panel=%d chrome=%d input=%d/%d status=%d)",
+			m.overlay, len(lines), height, m.vp.Height, rowCount(m.body()), panelRows, m.chromeHeight(), m.input.Height(), rowCount(m.inputView()), rowCount(m.statusLine()))
+		if panelView != "" {
+			t.Logf("panel: %q", panelView)
+		}
+	}
+
+	for i, line := range lines {
+		if got := ansi.StringWidth(line); got > width {
+			t.Errorf("line %d is %d cells in a %d-column terminal: %q", i+1, got, width, line)
+		}
+	}
+}
+
+func rowCount(s string) int {
+	return len(strings.Split(s, "\n"))
+}

@@ -81,7 +81,8 @@ func (m *Model) runLocalCommand(raw string) (tea.Cmd, bool) {
 		return nil, false
 	}
 	for _, a := range m.actions() {
-		if a.slash == name || (a.slash == "model" && name == "modelo") || (a.slash == "agent" && name == "agente") {
+		if a.slash == name || (a.slash == "model" && name == "modelo") ||
+			(a.slash == "agent" && name == "agente") || (a.slash == "theme" && name == "tema") {
 			m.input.Reset()
 			m.sugg = nil
 			m.layout()

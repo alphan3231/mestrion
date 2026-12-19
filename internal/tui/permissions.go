@@ -62,7 +62,7 @@ func (m *Model) answerPermission(optionID string) tea.Cmd {
 	return nil
 }
 
-func (m *Model) viewPermission(w int) string {
+func (m *Model) viewPermission(w, h int) string {
 	inner := panelWidth(w)
 	req := m.perms[0].Params
 	title := strings.ReplaceAll(req.ToolCall.Title, "\n", " ")
@@ -70,9 +70,14 @@ func (m *Model) viewPermission(w int) string {
 		title = req.ToolCall.ToolCallID
 	}
 	head := headerLine("  "+styleWarn.Bold(true).Render(tr("Permission required", "Permissão necessária")), styleMuted.Render(req.ToolCall.Kind), inner)
-	lines := []string{head, "  " + ansi.Truncate(title, max(inner-2, 10), "…"), ""}
+	lines := []string{head, "  " + ansi.Truncate(title, max(inner-4, 1), "…")}
 	opts := req.Options
-	for i, o := range opts {
+	rows := max(h-5, 1)
+	showMore := len(opts) > rows
+	if showMore && rows > 1 {
+		rows--
+	}
+	for i, o := range opts[:min(len(opts), rows)] {
 		glyph, glyphStyle := "•", styleMuted
 		nameStyle := styleBold
 		switch {
@@ -82,12 +87,17 @@ func (m *Model) viewPermission(w int) string {
 			glyph, glyphStyle, nameStyle = "✗", styleErr, styleErr
 		}
 		line := fmt.Sprintf("%s %s %s", styleKey.Render(fmt.Sprintf("%d", i+1)), glyphStyle.Render(glyph), nameStyle.Render(o.Name))
-		lines = append(lines, "  "+line)
+		lines = append(lines, ansi.Truncate("  "+line, max(inner-4, 1), "…"))
 	}
-	help := keyHints("1-9", tr("choose", "escolhe"), "y", tr("allow once", "permite uma vez"), "n", tr("reject", "rejeita"), "esc", tr("cancel", "cancela"))
-	if n := len(m.perms) - 1; n > 0 {
-		help += "   " + styleFaint.Render(trf("+%d queued", "+%d na fila", n))
+	if showMore {
+		lines = append(lines, ansi.Truncate(styleFaint.Render(trf("… %d more options; use 1–9 to choose.", "… mais %d opções; use 1–9 para escolher.", len(opts)-rows)), max(inner-2, 1), "…"))
 	}
-	lines = append(lines, "", "  "+ansi.Truncate(help, max(inner-2, 10), "…"))
+	if h >= 6 {
+		help := keyHints("1-9", tr("choose", "escolhe"), "y", tr("allow once", "permite uma vez"), "n", tr("reject", "rejeita"), "esc", tr("cancel", "cancela"))
+		if n := len(m.perms) - 1; n > 0 {
+			help += "   " + styleFaint.Render(trf("+%d queued", "+%d na fila", n))
+		}
+		lines = append(lines, "  "+ansi.Truncate(help, max(inner-4, 1), "…"))
+	}
 	return stylePanel.BorderForeground(colorSol).Width(inner + 4).Render(strings.Join(lines, "\n"))
 }

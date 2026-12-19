@@ -85,10 +85,11 @@ func (m *Model) updatePalette(msg tea.KeyMsg) tea.Cmd {
 	return cmd
 }
 
-func (m *Model) viewPalette(w int) string {
+func (m *Model) viewPalette(w, h int) string {
 	p := &m.pal
 	inner := panelWidth(w)
 	rowW := max(inner-2, 12)
+	p.filter.Width = max(inner-4, 1)
 	rows := make([]string, 0, len(p.matches))
 	for _, i := range p.matches {
 		a := p.items[i]
@@ -97,14 +98,30 @@ func (m *Model) viewPalette(w int) string {
 			keys = styleFaint.Render(a.keys)
 		}
 		gap := max(rowW-lipgloss.Width(a.title)-lipgloss.Width(a.keys)-2, 2)
-		rows = append(rows, a.title+strings.Repeat(" ", gap)+keys)
+		rows = append(rows, ansi.Truncate(a.title+strings.Repeat(" ", gap)+keys, max(inner-2, 1), "…"))
 	}
 	if len(rows) == 0 {
 		rows = append(rows, styleMuted.Render(tr("No matching command.", "Nenhum comando com esse nome.")))
 	}
 	head := headerLine("  "+styleTitle.Render(tr("Commands", "Comandos")), styleMuted.Render(trf("%d commands", "%d comandos", len(p.matches))), inner)
-	body := renderList(rows, p.cursor, 12, len(p.matches) > 0)
-	help := "  " + ansi.Truncate(keyHints("enter", tr("run", "executa"), "esc", tr("close", "fecha")), max(inner-2, 10), "…")
-	content := strings.Join([]string{head, "  " + p.filter.View(), "", body, "", help}, "\n")
-	return stylePanel.Width(inner + 4).Render(content)
+	showFilter := h >= 6
+	showHelp := h >= 7
+	reserved := 1 + 2
+	if showFilter {
+		reserved++
+	}
+	if showHelp {
+		reserved++
+	}
+	body := renderList(rows, p.cursor, min(len(rows), max(h-reserved, 1)), len(p.matches) > 0)
+	help := "  " + ansi.Truncate(keyHints("enter", tr("run", "executa"), "esc", tr("close", "fecha")), max(inner-2, 1), "…")
+	content := []string{head}
+	if showFilter {
+		content = append(content, "  "+p.filter.View())
+	}
+	content = append(content, body)
+	if showHelp {
+		content = append(content, help)
+	}
+	return stylePanel.Width(inner + 4).Render(strings.Join(content, "\n"))
 }

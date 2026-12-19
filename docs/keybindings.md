@@ -11,6 +11,7 @@
 | `Ctrl+K` | Open the command palette |
 | `Ctrl+G` or `/agent` (`/agente` in Brazilian Portuguese) | Open the agent picker |
 | `Ctrl+L` or `/model` or `/modelo` | Open the model picker |
+| `/theme` (`/tema` in Brazilian Portuguese) or `Ctrl+K` → “Change theme” | Choose Ion, Ember, Grove, or Paper |
 | `Ctrl+S` | Open the skills picker |
 | `Shift+Tab` | Cycle the current agent's modes |
 | `Ctrl+T` | Show or hide thinking blocks |
@@ -22,6 +23,8 @@
 Permission prompt: `Y` or `Enter` allows once, `N` rejects, `1`–`9` chooses an option, and `Esc` cancels. Queued requests show `+N`.
 
 The agent picker marks the active profile and unavailable binaries. Switching starts a new session; if a turn or permission request is pending, Mestrion asks before cancelling it. Optional context transfer is disabled by default and shows the exact summary for review before it is sent to the selected provider.
+
+The theme picker offers Ion, Ember, Grove, and Paper. The selected theme is saved in `~/.config/mestrion/config.json` and adapts its colors to light or dark terminals.
 
 ## Shell completion
 

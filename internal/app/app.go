@@ -86,6 +86,12 @@ func Run(ctx context.Context, cfg Config) (retErr error) {
 	opts.Cwd = cfg.Cwd
 	opts.Dark = lipgloss.HasDarkBackground()
 	opts.SkipPermissions = cfg.SkipPermissions
+	if opts.Theme == "" {
+		opts.Theme, err = agent.LoadTheme(cfg.Home)
+		if err != nil {
+			return err
+		}
+	}
 	opts.StartAgent = func(_ context.Context, profile agent.Profile) (*acp.Client, error) {
 		bin := profile.Bin
 		if cfg.Bin != "" {
@@ -95,6 +101,9 @@ func Run(ctx context.Context, cfg Config) (retErr error) {
 	}
 	opts.SaveAgent = func(id string) error {
 		return agent.SaveLastUsed(cfg.Home, id)
+	}
+	opts.SaveTheme = func(id string) error {
+		return agent.SaveTheme(cfg.Home, id)
 	}
 	opts.DiscoverSkills = func(profile agent.Profile) []skills.Skill {
 		return skills.Discover(profile.SkillRoots(cfg.Cwd, cfg.Home))
