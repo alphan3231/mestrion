@@ -54,13 +54,5 @@ func rebuildStyles() {
 }
 
 func panelWidth(width int) int {
-	return max(width-6, 20)
-}
-
-func inputBox(c lipgloss.AdaptiveColor, width int) lipgloss.Style {
-	return lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder()).
-		BorderForeground(c).
-		Padding(0, 1).
-		Width(width - 2)
+	return max(width-6, 1)
 }
