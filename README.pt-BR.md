@@ -5,7 +5,7 @@
 [![Versão Go](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go)](https://golang.org)
 [![Protocolo: ACP](https://img.shields.io/badge/protocol-ACP-blue?style=flat-square)](https://agentclientprotocol.com)
 [![CI](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml/badge.svg)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
-[![Verificação de cobertura](https://img.shields.io/github/actions/workflow/status/winstonajr/mestrion/ci.yml?branch=develop&label=coverage%20check)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
+[![Verificações de cobertura](https://img.shields.io/github/actions/workflow/status/winstonajr/mestrion/ci.yml?branch=develop&label=coverage%20checks)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/winstonajr/mestrion)](https://github.com/winstonajr/mestrion/releases)
 [![Downloads](https://img.shields.io/github/downloads/winstonajr/mestrion/total)](https://github.com/winstonajr/mestrion/releases)
 [![Go Report Card](https://goreportcard.com/badge/github.com/winstonajr/mestrion)](https://goreportcard.com/report/github.com/winstonajr/mestrion)
@@ -52,7 +52,7 @@ Essas ferramentas são úteis e flexíveis. A diferença do Mestrion é aplicar 
 
 ### Interface de terminal
 
-A TUI Bubble Tea oferece uma sessão ACP compartilhada, troca de agente em tempo real (`Ctrl+G`), seleção de modelo e modo, skills, paleta de comandos, retomada de sessão, permissões e status de uso.
+A TUI Bubble Tea oferece uma sessão ACP compartilhada, seleção de modelo e modo, skills, paleta de comandos, retomada de sessão, permissões e status de uso. Troque de agente durante a execução com `Ctrl+G` ou `/agent`; o agente ativo, modelo e modo permanecem visíveis. Uma nova sessão começa no agente escolhido; transferir contexto é opcional, vem desligado por padrão e mostra uma prévia antes do envio.
 
 ![Demo da interface do Mestrion](docs/media/demo-tui.gif)
 
@@ -70,7 +70,7 @@ Screenshots e fontes das demos ficam em [`docs/media/`](docs/media/).
 | OpenCode | `msn oc` | `mestrion --agent opencode` |
 | Copilot | `msn cp` | `mestrion --agent copilot` |
 
-Atalhos principais: `Ctrl+G` troca de agente, `Ctrl+R` retoma uma sessão, `Ctrl+N` inicia outra, `Ctrl+K` abre a paleta, `Ctrl+L` escolhe modelos, `Ctrl+S` abre skills, `Shift+Tab` alterna o modo e `Esc` cancela/fecha. Veja a [referência completa de atalhos](docs/keybindings.md).
+Atalhos principais: `Ctrl+R` retoma uma sessão, `Ctrl+N` inicia outra, `Ctrl+K` abre a paleta, `Ctrl+G` troca o agente, `Ctrl+L` escolhe modelos, `Ctrl+S` abre skills, `Shift+Tab` alterna o modo e `Esc` cancela/fecha. Veja a [referência completa de atalhos](docs/keybindings.md).
 
 ## Idioma
 
@@ -102,13 +102,13 @@ mestrion completion fish           # salve em ~/.config/fish/completions/mestrio
 mestrion completion powershell | Out-String | Invoke-Expression
 ```
 
-Os scripts de completion atendem `mestrion` e `msn`. Veja [como configurar](docs/keybindings.md#shell-completion).
+Os scripts de completion atendem `mestrion` e `msn`. A seleção do agente segue: `--agent`/`-a`, `MESTRION_AGENT`, último agente usado com sucesso em `~/.config/mestrion/config.json` e, por fim, primeiro agente instalado na ordem de preferência. Veja [como configurar](docs/keybindings.md#shell-completion).
 
 ## Detalhes e segurança
 
 Consulte [backup e restauração](docs/backup.md), [skills](docs/skills.md), [atalhos e completion](docs/keybindings.md) e [segurança e privacidade](docs/security.md).
 
-**Resumo de segurança:** o Mestrion grava os arquivos localmente com permissão `0600`; arquivos de autenticação ficam de fora, a menos que `--include-auth` seja solicitado. O Mestrion não envia arquivos nem contata provedores de agentes durante backup/restore. A restauração valida caminhos e destinos de symlinks antes de gravar. Um recurso futuro opcional de transferência de contexto, se habilitado, enviaria o resumo revisado pelo usuário ao provedor do agente escolhido; atualmente nenhum contexto é transferido.
+**Resumo de segurança:** o Mestrion grava os arquivos localmente com permissão `0600`; arquivos de autenticação ficam de fora, a menos que `--include-auth` seja solicitado. O Mestrion não envia arquivos de backup nem contata provedores durante backup/restore. A restauração valida caminhos e destinos de symlinks antes de gravar. Se você optar por transferir contexto ao trocar de agente, o resumo exato exibido na prévia será enviado ao provedor do novo agente e poderá conter informações sensíveis.
 
 ## Desenvolvimento
 
