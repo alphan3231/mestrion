@@ -250,7 +250,7 @@ func Restore(opts RestoreOptions) (res RestoreResult, retErr error) {
 			if err := validateLink(rel, hdr.Linkname); err != nil {
 				return res, err
 			}
-			if err := validateSymlinkTarget(home, rel, hdr.Linkname); err != nil {
+			if err := validateSymlinkTarget(root, rel, hdr.Linkname); err != nil {
 				return res, err
 			}
 			if err := restoreSymlink(root, rel, hdr.Linkname, opts.Force); err != nil {
@@ -274,7 +274,7 @@ func Restore(opts RestoreOptions) (res RestoreResult, retErr error) {
 		}
 	}
 	for _, symlink := range restoredSymlinks {
-		if err := validateSymlinkTarget(home, symlink.rel, symlink.link); err != nil {
+		if err := validateSymlinkTarget(root, symlink.rel, symlink.link); err != nil {
 			return res, fmt.Errorf(i18n.T("restore: symlink %s causes a path to escape home: %w", "restore: symlink %s faz um caminho escapar do home: %w"), symlink.rel, err)
 		}
 	}
@@ -431,8 +431,8 @@ func validateLink(rel, link string) error {
 	return nil
 }
 
-func validateSymlinkTarget(home, rel, link string) error {
-	current := filepath.Join(home, filepath.Dir(filepath.FromSlash(rel)))
+func validateSymlinkTarget(root *os.Root, rel, link string) error {
+	current := filepath.Dir(filepath.FromSlash(rel))
 	pending := strings.Split(filepath.ToSlash(link), "/")
 	followed := 0
 
@@ -443,10 +443,13 @@ func validateSymlinkTarget(home, rel, link string) error {
 		case "", ".":
 			continue
 		case "..":
+			if current == "." {
+				return fmt.Errorf(i18n.T("restore: symlink %q points outside home", "restore: symlink %q aponta para fora do home"), rel)
+			}
 			current = filepath.Dir(current)
 		default:
 			next := filepath.Join(current, filepath.FromSlash(part))
-			info, err := os.Lstat(next)
+			info, err := root.Lstat(next)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf(i18n.T("restore: inspect symlink target %q: %w", "restore: verificar destino do symlink %q: %w"), rel, err)
 			}
@@ -455,7 +458,7 @@ func validateSymlinkTarget(home, rel, link string) error {
 				if followed > 255 {
 					return fmt.Errorf(i18n.T("restore: too many symlinks while resolving %q", "restore: symlinks demais ao resolver %q"), rel)
 				}
-				target, err := os.Readlink(next)
+				target, err := root.Readlink(next)
 				if err != nil {
 					return fmt.Errorf(i18n.T("restore: read symlink target %s: %w", "restore: ler destino do symlink %s: %w"), next, err)
 				}
@@ -468,7 +471,7 @@ func validateSymlinkTarget(home, rel, link string) error {
 			}
 			current = next
 		}
-		if !withinDir(home, current) {
+		if !filepath.IsLocal(current) {
 			return fmt.Errorf(i18n.T("restore: symlink %q points outside home", "restore: symlink %q aponta para fora do home"), rel)
 		}
 	}
