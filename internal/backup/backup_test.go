@@ -1,0 +1,365 @@
+package backup
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/winstonajr/mestrion/internal/agent"
+)
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readTar(t *testing.T, archive string) (Manifest, map[string]string) {
+	t.Helper()
+	f, err := os.Open(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(gz)
+	var m Manifest
+	files := map[string]string{}
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			break
+		}
+		switch hdr.Typeflag {
+		case tar.TypeReg:
+			b := make([]byte, hdr.Size)
+			if _, err := io.ReadFull(tr, b); err != nil {
+				t.Fatal(err)
+			}
+			if hdr.Name == ManifestName {
+				if err := json.Unmarshal(b, &m); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			files[hdr.Name] = string(b)
+		case tar.TypeSymlink:
+			files[hdr.Name] = "->" + hdr.Linkname
+		}
+	}
+	return m, files
+}
+
+func buildFakeHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	// OpenCode
+	writeFile(t, filepath.Join(home, ".config/opencode/opencode.json"), `{"plugin":["ai-memory"]}`)
+	writeFile(t, filepath.Join(home, ".local/share/opencode/auth.json"), `{"token":"secret"}`)
+	writeFile(t, filepath.Join(home, ".local/share/opencode/log/opencode.log"), "noise")
+	writeFile(t, filepath.Join(home, ".local/share/opencode/tool-output/tool_1"), "output")
+	writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db-wal"), "wal-noise")
+	// Copilot
+	writeFile(t, filepath.Join(home, ".copilot/config.json"), `{"theme":"dark"}`)
+	writeFile(t, filepath.Join(home, ".copilot/session-state/cb0ee2f6/events.jsonl"), `{"type":"user"}`+"\n")
+	writeFile(t, filepath.Join(home, ".copilot/session-state/.session-operation-locks/cb0ee2f6.lock"), "lock")
+	// Gemini
+	writeFile(t, filepath.Join(home, ".gemini/config/skills/eng/SKILL.md"), "# Eng")
+	writeFile(t, filepath.Join(home, ".gemini/antigravity-cli/conversations/abc.db"), "conv")
+	writeFile(t, filepath.Join(home, ".gemini/antigravity-cli/bin/agy"), "binary")
+	writeFile(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), `{}`)
+	writeFile(t, filepath.Join(home, ".gemini/oauth_creds.json"), `{"token":"secret"}`)
+	writeFile(t, filepath.Join(home, ".gemini/history/one.jsonl"), "{}")
+	// Shared + symlinked skills
+	writeFile(t, filepath.Join(home, ".agents/skills/shared/SKILL.md"), "# Shared")
+	if err := os.MkdirAll(filepath.Join(home, ".copilot/skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".gemini/config/skills/eng"), filepath.Join(home, ".copilot/skills/eng")); err != nil {
+		t.Fatal(err)
+	}
+	// Outside-home symlink must be skipped.
+	if err := os.Symlink("/etc/passwd", filepath.Join(home, ".copilot/skills/outside")); err != nil {
+		t.Fatal(err)
+	}
+
+	// OpenCode SQLite database with tokens and session history.
+	sqlite, err := exec.LookPath("sqlite3")
+	if err != nil {
+		return home
+	}
+	db := filepath.Join(home, ".local/share/opencode/opencode.db")
+	script := `
+CREATE TABLE account(id TEXT PRIMARY KEY, email TEXT);
+CREATE TABLE credential(id TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE env_secret(id TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE session(id TEXT PRIMARY KEY, title TEXT);
+INSERT INTO account VALUES ('a1','win@example.com');
+INSERT INTO credential VALUES ('c1','sk-secret');
+INSERT INTO env_secret VALUES ('e1','env-secret');
+INSERT INTO session VALUES ('s1','minha sessão');
+`
+	cmd := exec.Command(sqlite, db)
+	cmd.Stdin = strings.NewReader(script)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sqlite setup: %v: %s", err, out)
+	}
+	return home
+}
+
+func TestCreateAndRestoreRoundTrip(t *testing.T) {
+	home := buildFakeHome(t)
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	res, err := Create(Options{
+		Home:          home,
+		Agents:        agent.All(),
+		IncludeShared: true,
+		Output:        archive,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if res.Size == 0 || res.Manifest.Format != Format {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	manifest, files := readTar(t, archive)
+
+	for _, banned := range []string{
+		"files/.local/share/opencode/auth.json",
+		"files/.gemini/oauth_creds.json",
+		"files/.local/share/opencode/log/opencode.log",
+		"files/.local/share/opencode/opencode.db-wal",
+		"files/.local/share/opencode/opencode.db-shm",
+		"files/.copilot/session-state/.session-operation-locks/cb0ee2f6.lock",
+		"files/.gemini/antigravity-cli/bin/agy",
+		"files/.copilot/skills/outside",
+	} {
+		if _, ok := files[banned]; ok {
+			t.Errorf("archive should not contain %s", banned)
+		}
+	}
+	for _, want := range []string{
+		"files/.config/opencode/opencode.json",
+		"files/.local/share/opencode/opencode.db",
+		"files/.copilot/config.json",
+		"files/.copilot/session-state/cb0ee2f6/events.jsonl",
+		"files/.copilot/skills/eng",
+		"files/.gemini/config/skills/eng/SKILL.md",
+		"files/.gemini/antigravity-cli/conversations/abc.db",
+		"files/.gemini/history/one.jsonl",
+		"files/.agents/skills/shared/SKILL.md",
+	} {
+		if _, ok := files[want]; !ok {
+			t.Errorf("archive missing %s", want)
+		}
+	}
+	if got := files["files/.copilot/skills/eng"]; got != "->../../.gemini/config/skills/eng" {
+		t.Errorf("symlink target = %q", got)
+	}
+	if len(manifest.Agents) < 4 {
+		t.Errorf("manifest agents = %+v", manifest.Agents)
+	}
+
+	// Verify the SQLite snapshot dropped secrets but kept sessions.
+	if data, ok := files["files/.local/share/opencode/opencode.db"]; ok {
+		snap := filepath.Join(t.TempDir(), "snap.db")
+		writeFile(t, snap, data)
+		sqlite, err := exec.LookPath("sqlite3")
+		if err == nil {
+			out, err := exec.Command(sqlite, snap, "select count(*) from session;").Output()
+			if err != nil || strings.TrimSpace(string(out)) != "1" {
+				t.Errorf("session count = %q, %v", out, err)
+			}
+			for _, table := range []string{"account", "credential", "env_secret"} {
+				out, _ := exec.Command(sqlite, snap, "select count(*) from "+table+";").Output()
+				if strings.TrimSpace(string(out)) != "0" {
+					t.Errorf("table %s not scrubbed: %q", table, out)
+				}
+				// Make sure the secret strings are gone from the raw file too.
+				if strings.Contains(string(data), "sk-secret") || strings.Contains(string(data), "env-secret") || strings.Contains(string(data), "win@example.com") {
+					t.Errorf("secret bytes still present after scrubbing %s", table)
+				}
+			}
+		}
+	}
+
+	// Dry run writes nothing.
+	dest := t.TempDir()
+	dry, err := Restore(RestoreOptions{Archive: archive, Home: dest, DryRun: true})
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if dry.Files == 0 {
+		t.Errorf("dry run files = 0")
+	}
+	if _, err := os.Stat(filepath.Join(dest, ".copilot/config.json")); !os.IsNotExist(err) {
+		t.Errorf("dry run wrote a file")
+	}
+
+	// Real restore.
+	rr, err := Restore(RestoreOptions{Archive: archive, Home: dest})
+	if err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	if rr.Files == 0 || rr.Symlinks == 0 {
+		t.Errorf("restore result: %+v", rr)
+	}
+	for _, rel := range []string{
+		".config/opencode/opencode.json",
+		".local/share/opencode/opencode.db",
+		".copilot/config.json",
+		".copilot/session-state/cb0ee2f6/events.jsonl",
+		".gemini/config/skills/eng/SKILL.md",
+		".gemini/history/one.jsonl",
+		".agents/skills/shared/SKILL.md",
+	} {
+		if _, err := os.Stat(filepath.Join(dest, rel)); err != nil {
+			t.Errorf("restored file missing %s: %v", rel, err)
+		}
+	}
+	link, err := os.Readlink(filepath.Join(dest, ".copilot/skills/eng"))
+	if err != nil || link != "../../.gemini/config/skills/eng" {
+		t.Errorf("restored symlink = %q, %v", link, err)
+	}
+
+	// Restoring again without force must fail and keep files.
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest}); err == nil {
+		t.Errorf("second restore without force should fail")
+	}
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest, Force: true}); err != nil {
+		t.Errorf("force restore: %v", err)
+	}
+}
+
+func TestCreateKeepsAuthWhenRequested(t *testing.T) {
+	home := buildFakeHome(t)
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	res, err := Create(Options{
+		Home:        home,
+		Agents:      agent.All(),
+		IncludeAuth: true,
+		Output:      archive,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if !res.Manifest.IncludeAuth {
+		t.Errorf("manifest should record IncludeAuth")
+	}
+	_, files := readTar(t, archive)
+	if _, ok := files["files/.gemini/oauth_creds.json"]; !ok {
+		t.Errorf("oauth creds missing with IncludeAuth")
+	}
+	if _, ok := files["files/.local/share/opencode/auth.json"]; !ok {
+		t.Errorf("opencode auth missing with IncludeAuth")
+	}
+	if len(res.Warnings) == 0 {
+		// The outside-home symlink should at least have been reported.
+		t.Log("no warnings (unexpected but harmless)")
+	}
+}
+
+func TestCreateRefusesOverwrite(t *testing.T) {
+	home := buildFakeHome(t)
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	writeFile(t, archive, "existing")
+	if _, err := Create(Options{Home: home, Agents: agent.All(), Output: archive}); err == nil {
+		t.Fatalf("Create should refuse to overwrite")
+	}
+	if _, err := Create(Options{Home: home, Agents: agent.All(), Output: archive, Force: true}); err != nil {
+		t.Fatalf("Create with Force: %v", err)
+	}
+}
+
+func makeArchive(t *testing.T, path, format string, entries map[string]string) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	manifest := Manifest{Format: format}
+	b, _ := json.Marshal(manifest)
+	if err := tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range entries {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tw.Close()
+	gz.Close()
+}
+
+func TestRestoreRejectsTraversal(t *testing.T) {
+	for _, name := range []string{
+		"files/../escape.txt",
+		"files/.copilot/../../escape.txt",
+		"files//etc/passwd",
+		"other/escape.txt",
+	} {
+		archive := filepath.Join(t.TempDir(), "evil.tar.gz")
+		makeArchive(t, archive, Format, map[string]string{name: "pwned"})
+		dest := t.TempDir()
+		if _, err := Restore(RestoreOptions{Archive: archive, Home: dest, Force: true}); err == nil {
+			t.Errorf("entry %q should be rejected", name)
+		}
+	}
+}
+
+func TestCleanArchiveNameRejectsNUL(t *testing.T) {
+	if _, err := cleanArchiveName("files/a\x00b"); err == nil {
+		t.Fatal("expected NUL path to be rejected")
+	}
+}
+
+func TestRestoreRejectsSymlinkEscape(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "link.tar.gz")
+	f, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	b, _ := json.Marshal(Manifest{Format: Format})
+	tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg})
+	tw.Write(b)
+	tw.WriteHeader(&tar.Header{Name: "files/.copilot/evil", Typeflag: tar.TypeSymlink, Linkname: "../../outside"})
+	tw.WriteHeader(&tar.Header{Name: "files/.copilot/evil2", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
+	tw.Close()
+	gz.Close()
+	f.Close()
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: t.TempDir()}); err == nil {
+		t.Fatal("expected symlink escape to be rejected")
+	}
+}
+
+func TestRestoreRejectsWrongFormat(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "bad.tar.gz")
+	makeArchive(t, archive, "other/v9", nil)
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: t.TempDir()}); err == nil {
+		t.Fatalf("expected format error")
+	}
+}

@@ -1,0 +1,364 @@
+package backup
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// RestoreOptions configures a restore.
+type RestoreOptions struct {
+	Archive string
+	Home    string
+	Force   bool
+	DryRun  bool
+}
+
+// RestoreResult reports what a restore did (or would do).
+type RestoreResult struct {
+	Manifest  Manifest
+	Files     int
+	Symlinks  int
+	Dirs      int
+	Bytes     int64
+	Conflicts []string
+}
+
+type archiveEntry struct {
+	rel string
+	typ byte
+}
+
+// Restore extracts a backup archive into the destination home.
+func Restore(opts RestoreOptions) (RestoreResult, error) {
+	if opts.Home == "" {
+		return RestoreResult{}, errors.New("restore: home de destino não informado")
+	}
+	if opts.Archive == "" {
+		return RestoreResult{}, errors.New("restore: arquivo de backup não informado")
+	}
+	home, err := filepath.Abs(opts.Home)
+	if err != nil {
+		return RestoreResult{}, fmt.Errorf("restore: destino: %w", err)
+	}
+
+	manifest, entries, err := scanArchive(opts.Archive)
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	res := RestoreResult{Manifest: manifest}
+
+	for _, e := range entries {
+		dst := filepath.Join(home, filepath.FromSlash(e.rel))
+		fi, err := os.Lstat(dst)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return res, fmt.Errorf("restore: verificar %s: %w", e.rel, err)
+		}
+		if e.typ == tar.TypeDir {
+			if !fi.IsDir() {
+				res.Conflicts = append(res.Conflicts, e.rel)
+			}
+			continue
+		}
+		res.Conflicts = append(res.Conflicts, e.rel)
+	}
+	if len(res.Conflicts) > 0 && !opts.Force {
+		return res, fmt.Errorf("restore: %d caminho(s) já existem em %s (use --force para sobrescrever)", len(res.Conflicts), home)
+	}
+
+	for _, e := range entries {
+		switch e.typ {
+		case tar.TypeDir:
+			res.Dirs++
+		case tar.TypeSymlink:
+			res.Symlinks++
+		}
+	}
+	if opts.DryRun {
+		for _, e := range entries {
+			if e.typ == tar.TypeReg {
+				res.Files++
+			}
+		}
+		res.Bytes = manifest.Bytes
+		return res, nil
+	}
+
+	_, _, tr, closeFn, err := openTar(opts.Archive)
+	if err != nil {
+		return res, err
+	}
+	defer closeFn()
+
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return res, fmt.Errorf("restore: ler %s: %w", opts.Archive, err)
+		}
+		if hdr.Name == ManifestName {
+			continue
+		}
+		rel, err := cleanArchiveName(hdr.Name)
+		if err != nil {
+			return res, err
+		}
+		dst := filepath.Join(home, filepath.FromSlash(rel))
+		if !withinDir(home, dst) {
+			return res, fmt.Errorf("restore: caminho inválido %q", hdr.Name)
+		}
+
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := restoreDir(dst, hdr, opts.Force); err != nil {
+				return res, fmt.Errorf("restore: diretório %s: %w", rel, err)
+			}
+		case tar.TypeSymlink:
+			if err := validateLink(rel, hdr.Linkname); err != nil {
+				return res, err
+			}
+			if err := restoreSymlink(dst, hdr.Linkname, opts.Force); err != nil {
+				return res, fmt.Errorf("restore: symlink %s: %w", rel, err)
+			}
+		case tar.TypeReg:
+			if err := restoreFile(dst, hdr, tr, opts.Force); err != nil {
+				return res, fmt.Errorf("restore: arquivo %s: %w", rel, err)
+			}
+			res.Files++
+			res.Bytes += hdr.Size
+		default:
+			return res, fmt.Errorf("restore: tipo de entrada não suportado em %q", hdr.Name)
+		}
+	}
+	return res, nil
+}
+
+func scanArchive(file string) (Manifest, []archiveEntry, error) {
+	_, _, tr, closeFn, err := openTar(file)
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	defer closeFn()
+
+	var manifest Manifest
+	foundManifest := false
+	var entries []archiveEntry
+	seen := map[string]bool{}
+
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return Manifest{}, nil, fmt.Errorf("restore: ler %s: %w", file, err)
+		}
+		if hdr.Name == ManifestName {
+			if hdr.Typeflag != tar.TypeReg {
+				return Manifest{}, nil, errors.New("restore: manifesto inválido")
+			}
+			if hdr.Size > 1<<20 {
+				return Manifest{}, nil, errors.New("restore: manifesto grande demais")
+			}
+			b, err := io.ReadAll(io.LimitReader(tr, 1<<20))
+			if err != nil {
+				return Manifest{}, nil, fmt.Errorf("restore: manifesto: %w", err)
+			}
+			if err := json.Unmarshal(b, &manifest); err != nil {
+				return Manifest{}, nil, fmt.Errorf("restore: manifesto: %w", err)
+			}
+			if manifest.Format != Format {
+				return Manifest{}, nil, fmt.Errorf("restore: formato não suportado %q (esperado %q)", manifest.Format, Format)
+			}
+			foundManifest = true
+			continue
+		}
+		rel, err := cleanArchiveName(hdr.Name)
+		if err != nil {
+			return Manifest{}, nil, err
+		}
+		switch hdr.Typeflag {
+		case tar.TypeDir, tar.TypeReg:
+		case tar.TypeSymlink:
+			if err := validateLink(rel, hdr.Linkname); err != nil {
+				return Manifest{}, nil, err
+			}
+		default:
+			return Manifest{}, nil, fmt.Errorf("restore: tipo de entrada não suportado em %q", hdr.Name)
+		}
+		if hdr.Typeflag != tar.TypeDir {
+			if seen[rel] {
+				return Manifest{}, nil, fmt.Errorf("restore: entrada duplicada %q", rel)
+			}
+			seen[rel] = true
+		}
+		entries = append(entries, archiveEntry{rel: rel, typ: hdr.Typeflag})
+	}
+	if !foundManifest {
+		return Manifest{}, nil, errors.New("restore: arquivo não é um backup do mestrion (manifesto ausente)")
+	}
+	return manifest, entries, nil
+}
+
+func openTar(file string) (*os.File, *gzip.Reader, *tar.Reader, func(), error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("restore: abrir %s: %w", file, err)
+	}
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		f.Close()
+		return nil, nil, nil, nil, fmt.Errorf("restore: gzip: %w", err)
+	}
+	tr := tar.NewReader(gz)
+	return f, gz, tr, func() {
+		gz.Close()
+		f.Close()
+	}, nil
+}
+
+func cleanArchiveName(name string) (string, error) {
+	if !strings.HasPrefix(name, payloadPrefix) {
+		return "", fmt.Errorf("restore: entrada inesperada %q", name)
+	}
+	rel := strings.TrimPrefix(name, payloadPrefix)
+	rel = strings.TrimSuffix(rel, "/")
+	rel = path.Clean(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") || strings.ContainsRune(rel, 0) {
+		return "", fmt.Errorf("restore: caminho inválido %q", name)
+	}
+	return rel, nil
+}
+
+func validateLink(rel, link string) error {
+	if link == "" || strings.HasPrefix(link, "/") || strings.ContainsRune(link, 0) {
+		return fmt.Errorf("restore: symlink inválido em %q", rel)
+	}
+	resolved := path.Clean(path.Join(path.Dir(rel), link))
+	if resolved == ".." || strings.HasPrefix(resolved, "../") {
+		return fmt.Errorf("restore: symlink %q aponta para fora do home", rel)
+	}
+	return nil
+}
+
+func withinDir(base, p string) bool {
+	rel, err := filepath.Rel(base, p)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
+}
+
+func restoreDir(dst string, hdr *tar.Header, force bool) error {
+	mode := os.FileMode(hdr.Mode).Perm()
+	if mode == 0 {
+		mode = 0o755
+	}
+	if fi, err := os.Lstat(dst); err == nil {
+		if !fi.IsDir() {
+			if !force {
+				return errors.New("já existe e não é diretório")
+			}
+			if err := os.Remove(dst); err != nil {
+				return err
+			}
+		} else {
+			return nil
+		}
+	}
+	if err := os.MkdirAll(dst, mode|0o700); err != nil {
+		return err
+	}
+	_ = os.Chmod(dst, mode)
+	if !hdr.ModTime.IsZero() {
+		_ = os.Chtimes(dst, hdr.ModTime, hdr.ModTime)
+	}
+	return nil
+}
+
+func restoreSymlink(dst, link string, force bool) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if fi, err := os.Lstat(dst); err == nil {
+		if !force {
+			return errors.New("já existe")
+		}
+		if fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
+			return errors.New("existe um diretório nesse caminho")
+		}
+		if err := os.Remove(dst); err != nil {
+			return err
+		}
+	}
+	return os.Symlink(link, dst)
+}
+
+func restoreFile(dst string, hdr *tar.Header, r io.Reader, force bool) error {
+	parent := filepath.Dir(dst)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return err
+	}
+	mode := os.FileMode(hdr.Mode).Perm()
+	if mode == 0 {
+		mode = 0o600
+	}
+	if !force {
+		f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		return writeRestored(f, dst, hdr, r)
+	}
+
+	tmp, err := os.CreateTemp(parent, ".mestrion-restore-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			tmp.Close()
+			os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(mode); err != nil {
+		return err
+	}
+	if err := writeRestored(tmp, tmpName, hdr, r); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func writeRestored(f *os.File, name string, hdr *tar.Header, r io.Reader) error {
+	if _, err := io.Copy(f, r); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if !hdr.ModTime.IsZero() {
+		_ = os.Chtimes(name, hdr.ModTime, hdr.ModTime)
+	}
+	return nil
+}

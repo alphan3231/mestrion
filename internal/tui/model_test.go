@@ -1,0 +1,61 @@
+package tui
+
+import (
+	"testing"
+
+	"github.com/winstonajr/mestrion/internal/acp"
+)
+
+var testModels = []acp.Model{
+	{ModelID: "gemini-4-neon-high", Name: "Gemini 4 Neon (High)"},
+	{ModelID: "gemini-4-neon-xhigh", Name: "Gemini 4 Neon (XHigh)"},
+	{ModelID: "gemini-4-neon-low", Name: "Gemini 4 Neon (Low)"},
+	{ModelID: "gemini-pro-orchestrator", Name: "Orchestrator (Carbon)"},
+	{ModelID: "claude-opus-5-5-medium", Name: "Claude Opus 5.5 (Medium)"},
+}
+
+func TestBuildFamiliesGroupsAndSortsLevels(t *testing.T) {
+	fams := buildFamilies(testModels)
+	if len(fams) != 3 {
+		t.Fatalf("families = %+v", fams)
+	}
+	neon := fams[0]
+	var labels []string
+	for _, l := range neon.levels {
+		labels = append(labels, l.label)
+	}
+	if neon.name != "Gemini 4 Neon" || len(labels) != 3 || labels[0] != "Low" || labels[1] != "High" || labels[2] != "Extra" {
+		t.Errorf("neon = %s %v", neon.name, labels)
+	}
+}
+
+func TestApplyConfigResolvesModelID(t *testing.T) {
+	m := &Model{models: testModels}
+	m.applyConfig([]acp.ConfigOption{
+		{ID: "model", CurrentValue: "gemini-4-neon"},
+		{ID: "thought_level", CurrentValue: "xhigh"},
+		{ID: "mode", CurrentValue: "plan"},
+	})
+	if m.modelID != "gemini-4-neon-xhigh" || m.mode != "plan" {
+		t.Errorf("modelID=%q mode=%q", m.modelID, m.mode)
+	}
+
+	m.applyConfig([]acp.ConfigOption{
+		{ID: "model", CurrentValue: "gemini-pro-orchestrator"},
+		{ID: "thought_level", CurrentValue: "high"},
+	})
+	if m.modelID != "gemini-pro-orchestrator" {
+		t.Errorf("orchestrator without level: modelID=%q", m.modelID)
+	}
+}
+
+func TestModelNameFallsBackToID(t *testing.T) {
+	m := &Model{models: testModels, modelID: "gemini-4-neon-low"}
+	if f, l := m.modelName(); f != "Gemini 4 Neon" || l != "Low" {
+		t.Errorf("modelName = %q %q", f, l)
+	}
+	m.modelID = "desconhecido"
+	if f, l := m.modelName(); f != "desconhecido" || l != "" {
+		t.Errorf("fallback = %q %q", f, l)
+	}
+}

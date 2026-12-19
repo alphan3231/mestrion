@@ -1,0 +1,111 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+type paletteState struct {
+	filter  textinput.Model
+	items   []action
+	matches []int
+	cursor  int
+}
+
+func newPaletteState() paletteState {
+	f := textinput.New()
+	f.Prompt = "⌕ "
+	f.PromptStyle = styleAccent
+	f.Placeholder = "o que você quer fazer?"
+	f.PlaceholderStyle = styleFaint
+	return paletteState{filter: f}
+}
+
+func (m *Model) openPalette() {
+	m.pal.items = m.actions()
+	m.pal.cursor = 0
+	m.pal.filter.SetValue("")
+	m.pal.filter.Focus()
+	m.input.Blur()
+	m.overlay = overlayPalette
+	m.refilterPalette()
+}
+
+func (m *Model) refilterPalette() {
+	p := &m.pal
+	q := strings.TrimSpace(p.filter.Value())
+	p.matches = p.matches[:0]
+	if q == "" {
+		for i := range p.items {
+			p.matches = append(p.matches, i)
+		}
+	} else {
+		titles := make([]string, len(p.items))
+		for i, a := range p.items {
+			titles[i] = a.title
+		}
+		p.matches = fuzzyIdx(q, titles)
+	}
+	if p.cursor >= len(p.matches) {
+		p.cursor = max(len(p.matches)-1, 0)
+	}
+}
+
+func (m *Model) updatePalette(msg tea.KeyMsg) tea.Cmd {
+	p := &m.pal
+	switch msg.String() {
+	case "esc":
+		m.closeOverlay()
+		return nil
+	case "enter":
+		if len(p.matches) == 0 {
+			return nil
+		}
+		act := p.items[p.matches[p.cursor]]
+		m.closeOverlay()
+		return act.run(m)
+	case "up", "ctrl+p":
+		if p.cursor > 0 {
+			p.cursor--
+		}
+		return nil
+	case "down", "ctrl+n":
+		if p.cursor < len(p.matches)-1 {
+			p.cursor++
+		}
+		return nil
+	}
+	var cmd tea.Cmd
+	p.filter, cmd = p.filter.Update(msg)
+	m.refilterPalette()
+	return cmd
+}
+
+func (m *Model) viewPalette(w int) string {
+	p := &m.pal
+	inner := panelWidth(w)
+	rowW := max(inner-2, 12)
+	rows := make([]string, 0, len(p.matches))
+	for _, i := range p.matches {
+		a := p.items[i]
+		keys := ""
+		if a.keys != "" {
+			keys = styleFaint.Render(a.keys)
+		}
+		gap := max(rowW-lipgloss.Width(a.title)-lipgloss.Width(a.keys)-2, 2)
+		rows = append(rows, a.title+strings.Repeat(" ", gap)+keys)
+	}
+	if len(rows) == 0 {
+		rows = append(rows, styleMuted.Render("Nenhum comando com esse nome."))
+	}
+	head := headerLine("  "+styleTitle.Render("Comandos"), styleMuted.Render(fmt.Sprintf("%d comandos", len(p.matches))), inner)
+	body := renderList(rows, p.cursor, 12, len(p.matches) > 0)
+	help := "  " + ansi.Truncate(keyHints("enter", "executa", "esc", "fecha"), max(inner-2, 10), "…")
+	content := strings.Join([]string{head, "  " + p.filter.View(), "", body, "", help}, "\n")
+	return stylePanel.Width(inner + 4).Render(content)
+}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/win/orbita/internal/acp"
+	"github.com/winstonajr/mestrion/internal/acp"
 )
 
 func update(t *testing.T, raw string) acp.SessionUpdate {

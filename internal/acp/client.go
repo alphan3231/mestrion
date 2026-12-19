@@ -1,5 +1,5 @@
 // Package acp implements a minimal Agent Client Protocol client that drives
-// `agy acp` over stdio JSON-RPC.
+// an ACP-speaking agent process over stdio JSON-RPC.
 package acp
 
 import (
@@ -37,22 +37,6 @@ type response struct {
 	result json.RawMessage
 	err    error
 }
-
-// Event is anything the agent pushes to the client: UpdateEvent,
-// PermissionEvent or ExitEvent.
-type Event any
-
-type UpdateEvent struct {
-	SessionID string
-	Update    SessionUpdate
-}
-
-type PermissionEvent struct {
-	ID     json.RawMessage
-	Params PermissionRequest
-}
-
-type ExitEvent struct{ Err error }
 
 type Client struct {
 	cmd    *exec.Cmd

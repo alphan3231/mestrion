@@ -1,2 +1,5 @@
-bin/
-orbita
+/bin/
+/mestrion
+coverage.out
+coverage.html
+dist/

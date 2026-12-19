@@ -1,0 +1,93 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func (m *Model) updatePermission(msg tea.KeyMsg) tea.Cmd {
+	if len(m.perms) == 0 {
+		m.closeOverlay()
+		return nil
+	}
+	opts := m.perms[0].Params.Options
+	k := msg.String()
+	switch k {
+	case "esc":
+		return m.answerPermission("")
+	case "y", "enter":
+		for _, o := range opts {
+			if o.Kind == "allow_once" {
+				return m.answerPermission(o.OptionID)
+			}
+		}
+	case "n":
+		for _, o := range opts {
+			if o.Kind == "reject_once" {
+				return m.answerPermission(o.OptionID)
+			}
+		}
+	}
+	if len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
+		if i := int(k[0] - '1'); i < len(opts) {
+			return m.answerPermission(opts[i].OptionID)
+		}
+	}
+	return nil
+}
+
+// answerPermission replies to the oldest request; an empty option cancels it.
+func (m *Model) answerPermission(optionID string) tea.Cmd {
+	if len(m.perms) == 0 {
+		m.closeOverlay()
+		return nil
+	}
+	req := m.perms[0]
+	m.perms = m.perms[1:]
+	var err error
+	if optionID == "" {
+		err = m.client.CancelPermission(req.ID)
+	} else {
+		err = m.client.SelectPermission(req.ID, optionID)
+	}
+	if len(m.perms) == 0 {
+		m.closeOverlay()
+	}
+	if err != nil {
+		return func() tea.Msg { return opErrMsg{err} }
+	}
+	return nil
+}
+
+func (m *Model) viewPermission(w int) string {
+	inner := panelWidth(w)
+	req := m.perms[0].Params
+	title := strings.ReplaceAll(req.ToolCall.Title, "\n", " ")
+	if title == "" {
+		title = req.ToolCall.ToolCallID
+	}
+	head := headerLine("  "+styleWarn.Bold(true).Render("Permissão necessária"), styleMuted.Render(req.ToolCall.Kind), inner)
+	lines := []string{head, "  " + ansi.Truncate(title, max(inner-2, 10), "…"), ""}
+	opts := req.Options
+	for i, o := range opts {
+		glyph, glyphStyle := "•", styleMuted
+		nameStyle := styleBold
+		switch {
+		case strings.HasPrefix(o.Kind, "allow"):
+			glyph, glyphStyle = "✓", styleOK
+		case strings.HasPrefix(o.Kind, "reject"):
+			glyph, glyphStyle, nameStyle = "✗", styleErr, styleErr
+		}
+		line := fmt.Sprintf("%s %s %s", styleKey.Render(fmt.Sprintf("%d", i+1)), glyphStyle.Render(glyph), nameStyle.Render(o.Name))
+		lines = append(lines, "  "+line)
+	}
+	help := keyHints("1-9", "escolhe", "y", "permite uma vez", "n", "rejeita", "esc", "cancela")
+	if n := len(m.perms) - 1; n > 0 {
+		help += "   " + styleFaint.Render(fmt.Sprintf("+%d na fila", n))
+	}
+	lines = append(lines, "", "  "+ansi.Truncate(help, max(inner-2, 10), "…"))
+	return stylePanel.BorderForeground(colorSol).Width(inner + 4).Render(strings.Join(lines, "\n"))
+}

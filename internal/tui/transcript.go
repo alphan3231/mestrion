@@ -6,11 +6,12 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/glamour"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/reflow/wordwrap"
 
-	"github.com/win/orbita/internal/acp"
-	"github.com/win/orbita/internal/skills"
+	"github.com/winstonajr/mestrion/internal/acp"
+	"github.com/winstonajr/mestrion/internal/skills"
 )
 
 type entryKind int
@@ -64,11 +65,7 @@ func (t *transcript) setWidth(w int) {
 		return
 	}
 	t.width = w
-	style := "light"
-	if t.dark {
-		style = "dark"
-	}
-	md, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style), glamour.WithWordWrap(max(w-4, 20)))
+	md, err := glamour.NewTermRenderer(glamour.WithStyles(markdownStyle(t.dark)), glamour.WithWordWrap(max(w-8, 20)))
 	if err == nil {
 		t.md = md
 	}
@@ -209,20 +206,17 @@ func contains(list []string, s string) bool {
 }
 
 func (t *transcript) render() string {
-	var b strings.Builder
-	for i, e := range t.entries {
+	parts := make([]string, 0, len(t.entries))
+	for _, e := range t.entries {
 		if e.cache == "" {
 			e.cache = t.renderEntry(e)
 		}
 		if e.cache == "" {
 			continue
 		}
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(e.cache)
+		parts = append(parts, e.cache)
 	}
-	return b.String()
+	return strings.Join(parts, "\n\n")
 }
 
 func (t *transcript) wrap(s string, indent int) string {
@@ -232,63 +226,158 @@ func (t *transcript) wrap(s string, indent int) string {
 	return pad + strings.Join(lines, "\n"+pad)
 }
 
+// prefixed wraps text under a gutter made of a first-line and continuation
+// prefix, keeping padding within the transcript width.
+func (t *transcript) prefixed(text, first, cont string, st lipgloss.Style) string {
+	w := max(t.width-ansi.StringWidth(first), 10)
+	lines := strings.Split(wordwrap.String(strings.TrimSpace(text), w), "\n")
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		if l == "" {
+			out[i] = strings.TrimRight(cont, " ")
+			continue
+		}
+		if i == 0 {
+			out[i] = first + st.Render(l)
+		} else {
+			out[i] = cont + st.Render(l)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func (t *transcript) renderEntry(e *entry) string {
 	switch e.kind {
 	case kindUser:
-		var parts []string
-		if len(e.skills) > 0 {
-			chips := make([]string, len(e.skills))
-			for i, s := range e.skills {
-				chips[i] = styleChip.Render(s)
-			}
-			parts = append(parts, "  "+strings.Join(chips, " "))
-		}
-		if txt := strings.TrimSpace(e.text); txt != "" {
-			wrapped := t.wrap(txt, 2)
-			parts = append(parts, styleUserMark.Render("›")+wrapped[1:])
-		}
-		return "\n" + strings.Join(parts, "\n")
+		return t.renderUser(e)
 	case kindAgent:
-		txt := strings.TrimSpace(e.text)
-		if e.final && t.md != nil {
-			if out, err := t.md.Render(txt); err == nil {
-				return strings.TrimRight(out, "\n")
-			}
-		}
-		return t.wrap(txt, 2)
+		return t.renderAgent(e)
 	case kindThought:
-		txt := strings.TrimSpace(e.text)
-		if !t.showThought {
-			n := strings.Count(txt, "\n") + 1
-			return styleFaint.Render(fmt.Sprintf("  ∴ pensamento (%d linhas, ctrl+t mostra)", n))
-		}
-		return styleThought.Render(t.wrap(txt, 4))
+		return t.renderThought(e)
 	case kindTool:
 		return t.renderTool(e)
 	case kindPlan:
-		var lines []string
-		lines = append(lines, styleMuted.Render("  plano"))
-		for _, p := range e.plan {
-			mark, st := "[ ]", styleMuted
-			switch p.Status {
-			case "completed":
-				mark, st = "[x]", styleOK
-			case "in_progress":
-				mark, st = "[>]", styleAccent
-			}
-			lines = append(lines, st.Render("  "+mark+" "+p.Content))
-		}
-		return strings.Join(lines, "\n")
+		return t.renderPlan(e)
 	case kindInfo:
-		return styleMuted.Render(t.wrap(e.text, 2))
+		return t.prefixed(e.text, styleSecondary.Render("ℹ")+" ", "  ", styleMuted)
 	case kindError:
-		return styleErr.Render(t.wrap(e.text, 2))
+		return t.prefixed(e.text, styleErr.Render("✗")+" ", "  ", styleErr)
 	}
 	return ""
 }
 
+func (t *transcript) renderUser(e *entry) string {
+	var lines []string
+	if len(e.skills) > 0 {
+		names := make([]string, len(e.skills))
+		for i, s := range e.skills {
+			names[i] = styleAccent.Render(s)
+		}
+		line := styleSecondary.Render("◇") + " " + strings.Join(names, "  ")
+		lines = append(lines, ansi.Truncate(line, max(t.width, 10), "…"))
+	}
+	bar := styleAccent.Render("▌") + " "
+	if txt := strings.TrimSpace(e.text); txt != "" {
+		parts := strings.Split(wordwrap.String(txt, max(t.width-2, 10)), "\n")
+		for _, l := range parts {
+			if l == "" {
+				lines = append(lines, strings.TrimRight(bar, " "))
+				continue
+			}
+			lines = append(lines, bar+l)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (t *transcript) renderAgent(e *entry) string {
+	txt := strings.TrimSpace(e.text)
+	if txt == "" {
+		return ""
+	}
+	if t.md != nil {
+		if out, err := t.md.Render(txt); err == nil {
+			return indentBlock(trimBlock(out), "  ")
+		}
+	}
+	lines := strings.Split(wordwrap.String(txt, max(t.width-4, 10)), "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = "  " + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// indentBlock prefixes every non-empty line with prefix and trims trailing
+// whitespace while preserving ANSI sequences.
+func indentBlock(s, prefix string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		l = strings.TrimRight(l, " \t\r")
+		if l == "" {
+			lines[i] = ""
+			continue
+		}
+		lines[i] = prefix + l
+	}
+	return strings.Join(lines, "\n")
+}
+
+func trimBlock(s string) string {
+	lines := strings.Split(strings.Trim(s, "\n"), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (t *transcript) renderThought(e *entry) string {
+	txt := strings.TrimSpace(e.text)
+	if !t.showThought {
+		n := strings.Count(txt, "\n") + 1
+		return styleSecondary.Render("✳") + " " +
+			styleMuted.Render("pensamento") + "  " +
+			styleFaint.Render(fmt.Sprintf("%d linhas · ctrl+t mostra", n))
+	}
+	head := styleSecondary.Render("✳") + " " + styleMuted.Render("pensamento")
+	body := t.prefixed(txt, styleSecondary.Render("│")+" ", styleSecondary.Render("│")+" ", styleThought)
+	return head + "\n" + body
+}
+
+func (t *transcript) renderPlan(e *entry) string {
+	lines := []string{styleSecondary.Render("◇") + " " + styleMuted.Render("plano")}
+	for _, p := range e.plan {
+		icon, st := "○", styleMuted
+		pending := true
+		switch p.Status {
+		case "completed":
+			icon, st, pending = "✓", styleOK, false
+		case "in_progress":
+			icon, st, pending = "◐", styleSecondary, false
+		}
+		prefix := st.Render(icon) + " "
+		parts := strings.Split(wordwrap.String(strings.TrimSpace(p.Content), max(t.width-2, 10)), "\n")
+		for i, part := range parts {
+			text := part
+			if pending || p.Status == "completed" {
+				text = styleMuted.Render(part)
+			}
+			if i == 0 {
+				lines = append(lines, prefix+text)
+			} else {
+				lines = append(lines, "  "+text)
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (t *transcript) renderTool(e *entry) string {
-	icon, st := "…", styleWarn
+	icon, st := "◐", styleSol
 	switch e.status {
 	case "completed":
 		icon, st = "✓", styleOK
@@ -301,9 +390,16 @@ func (t *transcript) renderTool(e *entry) string {
 	if title == "" {
 		title = e.id
 	}
-	maxTitle := max(t.width-len(e.toolKind)-8, 10)
-	title = ansi.Truncate(strings.ReplaceAll(title, "\n", " "), maxTitle, "…")
-	line := "  " + st.Render(icon) + " " + styleFaint.Render(e.toolKind) + " " + title
+	title = strings.ReplaceAll(title, "\n", " ")
+	prefix := st.Render(icon) + " "
+	prefixW := 2
+	if e.toolKind != "" {
+		prefix += styleFaint.Render(e.toolKind) + " "
+		prefixW += ansi.StringWidth(e.toolKind) + 1
+	}
+	title = ansi.Truncate(title, max(t.width-prefixW, 10), "…")
+	line := prefix + title
+
 	limit := 0
 	switch {
 	case t.showOutput:
@@ -311,15 +407,31 @@ func (t *transcript) renderTool(e *entry) string {
 	case e.status == "failed":
 		limit = 2
 	}
-	if limit == 0 || strings.TrimSpace(e.output) == "" {
+	raw := strings.TrimSpace(e.output)
+	if limit == 0 || raw == "" {
 		return line
 	}
-	out := strings.Split(strings.TrimSpace(e.output), "\n")
+	out := strings.Split(raw, "\n")
 	extra := ""
 	if len(out) > limit {
-		extra = fmt.Sprintf("\n      … +%d linhas", len(out)-limit)
+		extra = fmt.Sprintf("… +%d linhas", len(out)-limit)
 		out = out[:limit]
 	}
-	body := t.wrap(strings.Join(out, "\n"), 6)
-	return line + "\n" + styleFaint.Render(body+extra)
+	bar := styleRule.Render("│") + " "
+	cont := "  "
+	lines := make([]string, 0, len(out)+1)
+	for _, l := range out {
+		if l == "" {
+			lines = append(lines, strings.TrimRight(bar, " "))
+			continue
+		}
+		wrapped := strings.Split(wordwrap.String(l, max(t.width-2, 10)), "\n")
+		for _, wl := range wrapped {
+			lines = append(lines, bar+styleFaint.Render(wl))
+		}
+	}
+	if extra != "" {
+		lines = append(lines, cont+styleFaint.Render(extra))
+	}
+	return line + "\n" + strings.Join(lines, "\n")
 }

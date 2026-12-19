@@ -1,4 +1,4 @@
-module github.com/win/orbita
+module github.com/winstonajr/mestrion
 
 go 1.27.4
 

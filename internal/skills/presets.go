@@ -20,7 +20,7 @@ func PresetsPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("skills: config dir: %w", err)
 	}
-	return filepath.Join(dir, "orbita", "presets.json"), nil
+	return filepath.Join(dir, "mestrion", "presets.json"), nil
 }
 
 func LoadPresets(path string) (*Presets, error) {
