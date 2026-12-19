@@ -1,0 +1,199 @@
+# Mestrion
+
+[English](README.md) | Português
+
+[![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go)](https://golang.org)
+[![Protocol: ACP](https://img.shields.io/badge/protocol-ACP-blue?style=flat-square)](https://agentclientprotocol.com)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+
+Interface de terminal (TUI) para comandar vários agentes de código através do Agent Client Protocol (ACP) — OpenCode, Gemini (Antigravity CLI) e GitHub Copilot — com backup e restauração em um comando de todas as configurações, skills, MCPs e do histórico completo de sessões de cada agente para migrar entre máquinas.
+
+## Recursos
+
+- **Uma TUI, três agentes ACP nativos**: executa `opencode acp`, `agy acp` (Gemini) e `copilot --acp` via JSON-RPC em stdio, sem scraping de PTY nem camada de adaptadores. Escolhe automaticamente o agente instalado melhor colocado e normaliza modelos, modos e níveis de raciocínio entre os agentes.
+- **Backup e migração portáteis**: `mestrion backup` empacota configurações, skills, MCPs e o histórico completo de sessões de todos os agentes em um único `.tar.gz`; `mestrion restore` traz tudo de volta em outra máquina. Tokens de autenticação ficam de fora por padrão, o banco SQLite do OpenCode é copiado e limpo de credenciais, e a restauração valida caminhos e symlinks.
+- **Continuidade de sessões**: continua a sessão mais recente do diretório atual (`-c`), escolhe qualquer sessão interativamente (`--resume` ou `Ctrl+R`), retoma por ID (`-r`) ou inicia uma nova sessão (`Ctrl+N`); sessões novas também podem começar com modelo, modo e preset de skills definidos pelas flags.
+- **Skills e presets**: seletor de skills com busca aproximada (`Ctrl+S`) e múltipla seleção, anexo inline com `/nome-da-skill` e autocompletar com `Tab`, e injeção do `SKILL.md` completo como bloco de recurso de prompt uma vez por sessão. Salve e aplique presets de skills no próprio seletor.
+- **Modelos, modos e raciocínio**: seletor de modelos (`Ctrl+L`) que entende o esquema de família + nível de raciocínio do Gemini, a lista plana do OpenCode e os itens duplicados do Copilot; alterne modos com `Shift+Tab` ou defina `--model` / `--mode` na inicialização.
+- **Tratamento de permissões**: overlay de permissão por pedido com atalhos por opção, permitir uma vez/rejeitar e contador de pedidos na fila; `--dangerously-skip-permissions` aprova os pedidos automaticamente e aplica o modo nativo de dispensa de permissões de cada agente quando disponível.
+- **Fluxo de trabalho no terminal**: interface Bubble Tea com renderização Markdown, pensamentos e saídas de ferramentas recolhíveis, rolagem por mouse/teclado, paleta de comandos com busca aproximada (`Ctrl+K`), comandos slash e atualizações de uso/status em tempo real.
+- **Seguro por padrão**: os arquivos de backup usam manifesto versionado, rejeitam path traversal e symlinks que escapam do diretório home, recusam sobrescrever na restauração sem `--force` e oferecem simulação com `--dry-run`.
+
+Os rótulos da interface e as mensagens da CLI estão atualmente em português do Brasil.
+
+## Agentes Suportados
+
+Ordem do melhor para o pior segundo o ranking público de custo do **LLM Benchmark v5** (AkitaOnRails, nov/2026; todos os modelos avaliados passaram no crivo de qualidade com zero intervenções):
+
+| Ordem | `--agent` | Binário | Modelo avaliado | Observação |
+|---|---|---|---|---|
+| 1 | `opencode` | `opencode acp` | DeepSeek V4.1 Flash — #3, US$ 0,56 | Padrão quando instalado |
+| 2 | `gemini` | `agy acp` | Gemini 4 Hydrogen #4 (US$ 1,89), Gemini 4 Neon #8 (US$ 3,10) | Aliases: `agy`, `antigravity` |
+| 3 | `copilot` | `copilot --acp` | Não avaliado | O `auto` roteia para Claude Sonnet 5.5 (#6) / GPT-6.2 Sol (#5); alias: `github-copilot` |
+
+O agente padrão é o melhor colocado cujo binário está no `PATH`. Agentes não instalados são sinalizados no `--help` e rejeitados com mensagem clara. Use `--bin <caminho>` para apontar outro executável.
+
+## Início Rápido
+
+### Pré-requisitos
+
+- Go 1.27+ (para compilar do código-fonte)
+- Pelo menos um agente suportado instalado e autenticado:
+  - **OpenCode** (`opencode`, login com `opencode auth login`)
+  - **Gemini** (`agy`, login com `agy login`)
+  - **GitHub Copilot** (`copilot`, login com `copilot login`)
+- Opcional: CLI `sqlite3` para cópias consistentes do banco do OpenCode durante o backup (sem ele, o banco é copiado como arquivo bruto com um aviso)
+
+### Compilando do Código-Fonte
+
+```bash
+git clone https://github.com/winstonajr/mestrion.git && cd mestrion
+make build
+make install    # instala em ~/.local/bin/mestrion
+```
+
+Ou instale diretamente com Go:
+
+```bash
+go install github.com/winstonajr/mestrion/cmd/mestrion@latest
+```
+
+Execute:
+
+```bash
+mestrion                 # nova sessão com o agente instalado melhor colocado
+```
+
+## Uso
+
+```bash
+mestrion                                    # agente padrão no diretório atual
+mestrion --agent gemini                     # escolhe o agente
+mestrion --agent copilot -c                 # continua a sessão mais recente deste diretório
+mestrion --resume                           # escolhe uma sessão interativamente
+mestrion -r <id-da-sessao>                  # retoma uma sessão pelo ID
+mestrion --agent opencode \
+  --model opencode/deepseek-v4.1-flash-free \
+  --mode plan                               # modelo e modo são específicos do agente
+mestrion --preset backend                   # anexa um preset de skills à primeira mensagem
+mestrion --dangerously-skip-permissions      # aprova pedidos de permissão automaticamente
+mestrion --list-skills                      # lista as skills encontradas e sai
+mestrion --version
+```
+
+### Opções da CLI
+
+| Opção | Descrição |
+|---|---|
+| `--agent <id>` | Perfil do agente: `opencode`, `gemini` (`agy`, `antigravity`) ou `copilot` (`github-copilot`). Padrão: melhor agente instalado |
+| `--bin <caminho>` | Sobrescreve o caminho do binário do agente |
+| `-c` | Continua a sessão mais recente do diretório atual |
+| `--resume` | Escolhe uma sessão para retomar em um seletor interativo |
+| `-r <id>` | Retoma uma sessão pelo ID |
+| `--model <id>` | ID do modelo para a sessão (específico do agente) |
+| `--mode <id>` | ID do modo para a sessão (específico do agente) |
+| `--preset <nome>` | Anexa um preset de skills à primeira mensagem |
+| `--dangerously-skip-permissions` | Aprova pedidos de permissão automaticamente e ativa o modo nativo de dispensa onde houver suporte |
+| `--list-skills` | Lista as skills encontradas e sai |
+| `--version` | Mostra a versão e sai |
+| `-h`, `--help` | Mostra o uso e os agentes disponíveis |
+
+## Backup e Restauração
+
+O diferencial do Mestrion é levar todos os seus agentes para um PC novo sem perder nenhum histórico de sessão:
+
+```bash
+mestrion backup                               # todos os agentes -> mestrion-backup-AAAAMMDD-HHMMSS.tar.gz
+mestrion backup -o pc-antigo.tar.gz           # escolhe o arquivo de saída
+mestrion backup -agents opencode,copilot      # subconjunto de agentes (ou "all")
+mestrion backup --include-auth                # inclui tokens de login (excluídos por padrão)
+mestrion restore pc-antigo.tar.gz             # restaura na home atual
+mestrion restore --dest /mnt/pc2 --dry-run backup.tar.gz   # simula sem gravar
+mestrion restore --dest /alvo --force backup.tar.gz        # sobrescreve arquivos existentes
+```
+
+Opções do backup: `-o <arquivo>` (arquivo de saída), `-agents <lista>` (separada por vírgula, padrão todos), `--include-auth`, `--force` (sobrescreve o arquivo de saída).
+
+Opções da restauração: `--dest <dir>` (destino, padrão home do usuário), `--force` (sobrescreve caminhos existentes), `--dry-run` (só informa contagens e tamanhos).
+
+O que entra no arquivo (caminhos relativos ao diretório home):
+
+| Agente | Arquivado | Excluído / condicional |
+|---|---|---|
+| **OpenCode** | `~/.config/opencode`, `~/.local/share/opencode` (incluindo `opencode.db` e `tool-output`) | Logs, `shell`, `snapshot`, `repos`; `auth.json` só com `--include-auth` |
+| **Gemini** | `~/.gemini/config`, `~/.gemini/antigravity-cli` (exceto `bin`, `log`, `cache`), `~/.gemini/antigravity-acp`, `~/.gemini/settings.json`, `projects.json`, `history` | `oauth_creds.json`, `google_accounts.json`, `acp_token.json` só com `--include-auth` |
+| **Copilot** | `~/.copilot` (configuração, MCP, históricos em `session-state`, skills) | Logs e arquivos de lock |
+| **Compartilhado** | `~/.agents/skills` e symlinks relativos dentro das árvores arquivadas (por exemplo `~/.copilot/skills/*` → `~/.gemini/config/skills/*`) | Symlinks apontando para fora da home são ignorados com aviso |
+
+Observações:
+
+- Os arquivos são tar comprimidos com gzip e trazem um manifesto `mestrion-backup/v1` (`mestrion-backup.json`).
+- O `opencode.db` é copiado com o `.backup` online do SQLite; sem autenticação, as tabelas `credential`, `account` e `env_secret` são limpas e o banco passa por `VACUUM` antes de entrar no arquivo. Se o `sqlite3` não existir ou falhar, o arquivo bruto é copiado com aviso.
+- Sem `--include-auth`, nenhum token viaja no arquivo: faça login de novo na máquina nova ou use `--include-auth` (o arquivo é criado com permissão `0600`).
+- Rode `mestrion restore` no destino antes de abrir os agentes. O estado do Gemini inclui artefatos de `brain/` e bancos de conversas, então backups completos podem ficar grandes (centenas de MB comprimidos com uso intenso).
+- A restauração recusa conflitos sem `--force` e rejeita caminhos maliciosos ou symlinks que escapem da home de destino.
+
+## Skills
+
+O Mestrion descobre skills nos locais próprios de cada agente, com o workspace tendo prioridade sobre as raízes globais (a primeira raiz que define um nome vence). Os arquivos `SKILL.md` são lidos de `<raiz>/<nome-da-skill>/SKILL.md`; diretórios de skill que são symlinks são suportados.
+
+| Agente | Raízes do workspace (diretório atual até a raiz do repo) | Raízes globais |
+|---|---|---|
+| **OpenCode** | `.opencode/skills`, `.claude/skills`, `.agents/skills` | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` |
+| **Gemini** | `.agents/skills`, `.agent/skills`, `_agents/skills`, `_agent/skills` | `~/.gemini/config/skills`, `~/.gemini/antigravity-cli/skills`, `~/.gemini/antigravity-cli/builtin/skills` |
+| **Copilot** | `.github/skills`, `.agents/skills`, `.claude/skills` | `~/.copilot/skills`, `~/.agents/skills` |
+
+- `Ctrl+S` abre o seletor de skills: busca aproximada, `Espaço` alterna a marcação, `Enter` confirma.
+- `Ctrl+A` no seletor salva a seleção atual como preset; `Tab` troca para a aba de presets, onde `Enter` aplica e `Ctrl+X` apaga um preset.
+- Digitar `/nome-da-skill` na mensagem anexa a skill inline; `Tab` completa.
+- Cada skill vai embutida como recurso com o `SKILL.md` completo, uma vez por sessão.
+- Os presets ficam em `~/.config/mestrion/presets.json`.
+
+## Atalhos de Teclado
+
+- `Enter` / `Alt+Enter` : envia a mensagem / insere nova linha.
+- `Esc` : fecha um overlay, limpa sugestões ou cancela o turno em andamento.
+- `Ctrl+R` : abre o seletor de sessões (`Enter` retoma, setas navegam).
+- `Ctrl+N` : inicia uma nova sessão.
+- `Ctrl+K` : abre a paleta de comandos (comandos locais e do agente).
+- `Ctrl+L` (ou `/modelo`) : abre o seletor de modelos (`↑`/`↓` escolhe o modelo, `←`/`→` ajusta o nível de raciocínio, `Enter` aplica).
+- `Ctrl+S` : abre o seletor de skills (`Espaço` marca, `Enter` confirma, `Tab` troca de aba, `Ctrl+A` salva preset, `Ctrl+X` apaga preset).
+- `Shift+Tab` : alterna os modos do agente (ex.: Gemini `default`, `accept-edits`, `auto`, `plan`; Copilot `Agent`, `Plan`, `Autopilot`; OpenCode `build`, `plan`).
+- `Ctrl+T` : mostra ou oculta os blocos de pensamento.
+- `Ctrl+O` : mostra ou oculta as saídas das ferramentas.
+- `PgUp` / `PgDn` ou roda do mouse : rola o transcrito.
+- `Ctrl+C` : limpa a entrada, cancela o turno ou sai no segundo toque.
+- `Ctrl+D` : sai.
+- Pedido de permissão: `Y` ou `Enter` permite uma vez, `N` rejeita, `1`–`9` escolhe uma opção, `Esc` cancela; pedidos na fila mostram `+N`.
+
+## Desenvolvimento e Testes
+
+```bash
+go test -v -race ./...
+go vet ./...
+```
+
+Targets do Makefile:
+
+```bash
+make build         # compila bin/mestrion com versão, commit e data via ldflags
+make install       # instala em ~/.local/bin/mestrion
+make test          # testes unitários
+make test-race     # testes com detector de data races
+make coverage      # relatório de cobertura (coverage.out + coverage.html)
+make check         # checagem de gofmt + go vet + testes
+make lint          # check + golangci-lint se disponível
+make fmt / tidy    # formatação e manutenção do go.mod
+```
+
+## Contribuição
+
+Este projeto segue **GitFlow** e [Conventional Commits](https://www.conventionalcommits.org/):
+
+- Branches principais: `main` (releases) e `develop` (integração).
+- Branches de trabalho: `feature/*`, `fix/*`, `docs/*`, `ci/*`, `chore/*`.
+- Formato do commit: `<type>(scope): descrição curta no imperativo` (ex.: `feat(backup): add gzip archive restore`, `fix(tui): handle flat model lists`).
+
+## Licença
+
+Distribuído sob a licença **MIT**. Veja [LICENSE](LICENSE) para mais informações.
