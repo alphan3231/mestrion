@@ -43,6 +43,7 @@ type Options struct {
 	SaveAgent       func(string) error
 	SaveTheme       func(string) error
 	DiscoverSkills  func(agent.Profile) []skills.Skill
+	CheckForUpdate  func(context.Context) (string, error)
 }
 
 type Model struct {
@@ -182,6 +183,10 @@ type (
 		contextSent string
 		err         error
 	}
+	updateCheckMsg struct {
+		latest string
+		err    error
+	}
 	tickMsg      struct{}
 	quitResetMsg struct{}
 )
@@ -200,6 +205,9 @@ func (m *Model) waitEvent() tea.Cmd {
 
 func (m *Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.waitEvent(), textarea.Blink, tick()}
+	if cmd := m.checkForUpdate(); cmd != nil {
+		cmds = append(cmds, cmd)
+	}
 	switch {
 	case m.opts.ResumeID != "":
 		cmds = append(cmds, m.loadSession(m.opts.ResumeID, m.opts.Cwd))
@@ -209,6 +217,17 @@ func (m *Model) Init() tea.Cmd {
 		cmds = append(cmds, m.newSession())
 	}
 	return tea.Batch(cmds...)
+}
+
+func (m *Model) checkForUpdate() tea.Cmd {
+	if m.opts.CheckForUpdate == nil {
+		return nil
+	}
+	check := m.opts.CheckForUpdate
+	return func() tea.Msg {
+		latest, err := check(context.Background())
+		return updateCheckMsg{latest: latest, err: err}
+	}
 }
 
 func tick() tea.Cmd {
