@@ -39,16 +39,40 @@ Agentes não instalados são sinalizados no `--help` e rejeitados com mensagem c
 
 ### Pré-requisitos
 
-- Go 1.27+ para compilar do código-fonte, ou um binário pronto em [Releases](https://github.com/winstonajr/mestrion/releases)
-- Pelo menos um adaptador de agente suportado instalado e autenticado:
-  - **Claude Code**: `npm install -g @agentclientprotocol/claude-agent-acp` (fornece `claude-agent-acp`; o adaptador também publica executáveis standalone), depois `claude-agent-acp --cli auth login`
-  - **Codex**: `npm install -g @agentclientprotocol/codex-acp` (fornece `codex-acp` e já inclui o Codex), depois autentique com `codex login` (instale `@openai/codex` para ter a CLI) ou ChatGPT/chave de API pelo adaptador
-  - **Gemini**: `agy` (Antigravity CLI), depois `agy login`
-  - **OpenCode**: `opencode`, depois `opencode auth login`
-  - **GitHub Copilot**: `copilot`, depois `copilot login`
+- Go 1.27+ para compilar do código-fonte, ou instale o binário pronto com o instalador de um comando abaixo (Windows: `.zip` em [Releases](https://github.com/winstonajr/mestrion/releases))
+- Pelo menos um agente suportado instalado e autenticado (instaladores oficiais via curl):
+  - **Claude Code**: `curl -fsSL https://claude.ai/install.sh | bash`, depois autentique com `claude` (`/login`)
+  - **Codex**: `curl -fsSL https://chatgpt.com/codex/install.sh | sh`, depois `codex login`
+  - **Gemini (Antigravity CLI)**: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, depois `agy login`
+  - **OpenCode**: `curl -fsSL https://opencode.ai/v2/install | bash`, depois `opencode auth login`
+  - **GitHub Copilot**: `curl -fsSL https://gh.io/copilot-install | bash`, depois `copilot login`
 - Opcional: CLI `sqlite3` para snapshots online consistentes dos bancos do OpenCode e do Codex durante o backup (sem ele, os bancos são copiados como arquivos brutos com um aviso)
 
 ### Instalação
+
+#### Instalador de um comando (Linux, macOS e WSL)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh
+```
+
+O script detecta seu sistema e arquitetura, baixa a última release, confere o checksum SHA-256 e instala `mestrion` em `~/.local/bin` (ou `/usr/local/bin` quando executado como root). Se `~/.local/bin` ainda não estiver no seu `PATH`:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Fixe uma versão específica ou escolha outro destino com flags ou variáveis de ambiente:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh -s -- --version vX.Y.Z
+curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh -s -- --dir "$HOME/bin"
+MESTRION_INSTALL_DIR="$HOME/bin" curl -fsSL https://raw.githubusercontent.com/winstonajr/mestrion/main/install.sh | sh
+```
+
+O `install.sh` também é anexado em toda [Release](https://github.com/winstonajr/mestrion/releases). No Windows, baixe o `.zip` manualmente ou use o instalador dentro do WSL.
+
+#### Download manual
 
 Baixe o arquivo do seu sistema/arquitetura (Linux, macOS ou Windows; `amd64` ou `arm64`) em [Releases](https://github.com/winstonajr/mestrion/releases), confira os checksums publicados e coloque `mestrion` no seu `PATH`.
 

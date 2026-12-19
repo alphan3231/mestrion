@@ -177,7 +177,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" dist/* \
+          gh release create "$TAG" dist/* install.sh \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "mestrion $TAG" \
