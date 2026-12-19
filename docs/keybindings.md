@@ -1,0 +1,34 @@
+# Keybindings and shell completion
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `Enter` / `Alt+Enter` | Send message / insert newline |
+| `Esc` | Close an overlay, clear suggestions, or cancel the running turn |
+| `Ctrl+R` | Open the session picker |
+| `Ctrl+N` | Start a new session |
+| `Ctrl+K` | Open the command palette |
+| `Ctrl+L` or `/model` or `/modelo` | Open the model picker |
+| `Ctrl+S` | Open the skills picker |
+| `Shift+Tab` | Cycle the current agent's modes |
+| `Ctrl+T` | Show or hide thinking blocks |
+| `Ctrl+O` | Show or hide tool output |
+| `PgUp` / `PgDn` or mouse wheel | Scroll the transcript |
+| `Ctrl+C` | Clear input, cancel a turn, or quit on the second press |
+| `Ctrl+D` | Quit |
+
+Permission prompt: `Y` or `Enter` allows once, `N` rejects, `1`–`9` chooses an option, and `Esc` cancels. Queued requests show `+N`.
+
+## Shell completion
+
+Generate and load completion for both `mestrion` and `msn`:
+
+```bash
+eval "$(mestrion completion bash)" # ~/.bashrc
+eval "$(mestrion completion zsh)"  # ~/.zshrc
+mestrion completion fish           # save as ~/.config/fish/completions/mestrion.fish
+mestrion completion powershell | Out-String | Invoke-Expression
+```
+
+The generated scripts complete agent shortcuts, the agent flag, common options, backup/restore aliases, and subcommands.
