@@ -95,7 +95,7 @@ type planItem struct {
 }
 
 // Create writes a tar.gz archive with the selected agents' state.
-func Create(opts Options) (Result, error) {
+func Create(opts Options) (result Result, retErr error) {
 	if opts.Home == "" {
 		return Result{}, errors.New(i18n.T("backup: home not provided", "backup: home não informado"))
 	}
@@ -114,7 +114,11 @@ func Create(opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf(i18n.T("backup: temp dir: %w", "backup: temporário: %w"), err)
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() {
+		if err := os.RemoveAll(tmpDir); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("backup: remove temporary directory: %w", "backup: remover diretório temporário: %w"), err))
+		}
+	}()
 
 	owners, items, warnings, err := buildPlan(home, opts, tmpDir)
 	if err != nil {
@@ -154,12 +158,21 @@ func Create(opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf(i18n.T("backup: create %s: %w", "backup: criar %s: %w"), opts.Output, err)
 	}
-	_ = f.Chmod(0o600)
+	if err := f.Chmod(0o600); err != nil {
+		return Result{}, fmt.Errorf(i18n.T("backup: secure output file: %w", "backup: proteger arquivo de saída: %w"), err)
+	}
 	ok := false
+	fileClosed := false
 	defer func() {
 		if !ok {
-			f.Close()
-			os.Remove(opts.Output)
+			if !fileClosed {
+				if err := f.Close(); err != nil {
+					retErr = errors.Join(retErr, fmt.Errorf(i18n.T("backup: close incomplete output: %w", "backup: fechar arquivo de saída incompleto: %w"), err))
+				}
+			}
+			if err := os.Remove(opts.Output); err != nil && !errors.Is(err, os.ErrNotExist) {
+				retErr = errors.Join(retErr, fmt.Errorf(i18n.T("backup: remove incomplete output: %w", "backup: remover arquivo de saída incompleto: %w"), err))
+			}
 		}
 	}()
 
@@ -168,7 +181,9 @@ func Create(opts Options) (Result, error) {
 	encryptedClosed := false
 	defer func() {
 		if encryptedWriter != nil && !encryptedClosed {
-			_ = encryptedWriter.Close()
+			if err := encryptedWriter.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf(i18n.T("backup: close age encryption: %w", "backup: fechar criptografia age: %w"), err))
+			}
 		}
 	}()
 	if len(opts.Recipients) > 0 {
@@ -230,9 +245,15 @@ func Create(opts Options) (Result, error) {
 				return Result{}, fmt.Errorf(i18n.T("backup: open %s: %w", "backup: abrir %s: %w"), it.rel, err)
 			}
 			n, copyErr := io.CopyN(tw, src, it.size)
-			src.Close()
+			closeErr := src.Close()
 			if copyErr != nil {
-				return Result{}, fmt.Errorf(i18n.T("backup: read %s (%d/%d bytes): %w", "backup: ler %s (%d/%d bytes): %w"), it.rel, n, it.size, copyErr)
+				return Result{}, errors.Join(
+					fmt.Errorf(i18n.T("backup: read %s (%d/%d bytes): %w", "backup: ler %s (%d/%d bytes): %w"), it.rel, n, it.size, copyErr),
+					wrapBackupCloseError(it.rel, closeErr),
+				)
+			}
+			if closeErr != nil {
+				return Result{}, fmt.Errorf(i18n.T("backup: close %s: %w", "backup: fechar %s: %w"), it.rel, closeErr)
 			}
 		}
 		if opts.Progress != nil {
@@ -249,12 +270,15 @@ func Create(opts Options) (Result, error) {
 		return Result{}, fmt.Errorf(i18n.T("backup: close gzip: %w", "backup: fechar gzip: %w"), err)
 	}
 	if encryptedWriter != nil {
-		if err := encryptedWriter.Close(); err != nil {
+		err := encryptedWriter.Close()
+		encryptedClosed = true
+		if err != nil {
 			return Result{}, fmt.Errorf(i18n.T("backup: close age encryption: %w", "backup: fechar criptografia age: %w"), err)
 		}
-		encryptedClosed = true
 	}
-	if err := f.Close(); err != nil {
+	err = f.Close()
+	fileClosed = true
+	if err != nil {
 		return Result{}, fmt.Errorf(i18n.T("backup: close file: %w", "backup: fechar arquivo: %w"), err)
 	}
 	ok = true
@@ -264,6 +288,13 @@ func Create(opts Options) (Result, error) {
 		return Result{}, fmt.Errorf(i18n.T("backup: final file: %w", "backup: arquivo final: %w"), err)
 	}
 	return Result{Path: opts.Output, Size: st.Size(), Manifest: manifest, Warnings: warnings}, nil
+}
+
+func wrapBackupCloseError(path string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf(i18n.T("backup: close %s: %w", "backup: fechar %s: %w"), path, err)
 }
 
 func buildPlan(home string, opts Options, tmpDir string) ([]*owner, []planItem, []string, error) {
@@ -481,8 +512,12 @@ func snapshotSQLite(sqliteBin, src, tmpDir string, scrubAuth bool) (string, int6
 		return "", 0, err
 	}
 	dst := f.Name()
-	f.Close()
-	os.Remove(dst)
+	if err := f.Close(); err != nil {
+		return "", 0, fmt.Errorf(i18n.T("close sqlite snapshot placeholder: %w", "fechar arquivo temporário do snapshot SQLite: %w"), err)
+	}
+	if err := os.Remove(dst); err != nil {
+		return "", 0, fmt.Errorf(i18n.T("remove sqlite snapshot placeholder: %w", "remover arquivo temporário do snapshot SQLite: %w"), err)
+	}
 
 	cmd := exec.Command(sqliteBin, src)
 	cmd.Stdin = strings.NewReader(".timeout 5000\n.backup '" + strings.ReplaceAll(dst, "'", "''") + "'\n")

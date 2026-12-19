@@ -236,10 +236,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "shift+tab":
 		return m, m.cycleMode()
 	case "pgup":
-		m.vp.HalfViewUp()
+		m.vp.HalfPageUp()
 		return m, nil
 	case "pgdown":
-		m.vp.HalfViewDown()
+		m.vp.HalfPageDown()
 		return m, nil
 	case "tab":
 		if len(m.sugg) > 0 {

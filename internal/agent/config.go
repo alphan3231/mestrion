@@ -32,7 +32,7 @@ func LoadLastUsed(home string) (string, error) {
 }
 
 // SaveLastUsed atomically updates the last_agent key, preserving other settings.
-func SaveLastUsed(home, id string) error {
+func SaveLastUsed(home, id string) (retErr error) {
 	path := filepath.Join(home, filepath.FromSlash(configFile))
 	settings := map[string]json.RawMessage{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -64,20 +64,35 @@ func SaveLastUsed(home, id string) error {
 		return fmt.Errorf(i18n.T("create agent config: %w", "criar configuração do agente: %w"), err)
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() {
+		if err := os.Remove(tmpPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("remove temporary agent config: %w", "remover configuração temporária do agente: %w"), err))
+		}
+	}()
 	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return fmt.Errorf(i18n.T("secure agent config: %w", "proteger configuração do agente: %w"), err)
+		return errors.Join(
+			fmt.Errorf(i18n.T("secure agent config: %w", "proteger configuração do agente: %w"), err),
+			closeAgentConfig(tmp),
+		)
 	}
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return fmt.Errorf(i18n.T("write agent config: %w", "gravar configuração do agente: %w"), err)
+		return errors.Join(
+			fmt.Errorf(i18n.T("write agent config: %w", "gravar configuração do agente: %w"), err),
+			closeAgentConfig(tmp),
+		)
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf(i18n.T("close agent config: %w", "fechar configuração do agente: %w"), err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		return fmt.Errorf(i18n.T("save agent config: %w", "salvar configuração do agente: %w"), err)
+	}
+	return nil
+}
+
+func closeAgentConfig(file *os.File) error {
+	if err := file.Close(); err != nil {
+		return fmt.Errorf(i18n.T("close temporary agent config: %w", "fechar configuração temporária do agente: %w"), err)
 	}
 	return nil
 }

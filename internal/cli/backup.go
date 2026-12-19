@@ -29,8 +29,9 @@ func runBackup(args []string, stdout, stderr io.Writer) error {
 		recipient   = fs.String("recipient", "", i18n.T("encrypt for an age public recipient (implies --encrypt)", "criptografa para um destinatário age público (implica --encrypt)"))
 		force       = fs.Bool("force", false, i18n.T("overwrite the output file if it already exists", "sobrescreve o arquivo de saída se já existir"))
 	)
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(stderr, i18n.T(
+		_, usageErr = fmt.Fprint(stderr, i18n.T(
 			"Usage: ",
 			"Uso: ",
 		), commandName(), i18n.T(
@@ -41,7 +42,7 @@ func runBackup(args []string, stdout, stderr io.Writer) error {
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return nil
+			return usageErr
 		}
 		return err
 	}
@@ -58,15 +59,19 @@ func runBackup(args []string, stdout, stderr io.Writer) error {
 	}
 	if *includeAuth {
 		if *encrypt || *recipient != "" {
-			fmt.Fprintln(stderr, i18n.T(
+			if _, err := fmt.Fprintln(stderr, i18n.T(
 				"WARNING: --include-auth adds login credentials to this encrypted backup. Protect the passphrase or identity carefully.",
 				"AVISO: --include-auth adiciona credenciais de login a este backup criptografado. Proteja a senha ou identidade com cuidado.",
-			))
+			)); err != nil {
+				return fmt.Errorf(i18n.T("write authentication warning: %w", "gravar aviso de autenticação: %w"), err)
+			}
 		} else {
-			fmt.Fprintln(stderr, i18n.T(
+			if _, err := fmt.Fprintln(stderr, i18n.T(
 				"WARNING: --include-auth adds login credentials to the archive. Keep it private and consider --encrypt.",
 				"AVISO: --include-auth adiciona credenciais de login ao arquivo. Mantenha-o privado e considere usar --encrypt.",
-			))
+			)); err != nil {
+				return fmt.Errorf(i18n.T("write authentication warning: %w", "gravar aviso de autenticação: %w"), err)
+			}
 		}
 	}
 	home, err := os.UserHomeDir()
@@ -121,34 +126,53 @@ func runBackup(args []string, stdout, stderr io.Writer) error {
 		Progress:      progress,
 	})
 	const maxWarnings = 10
+	var warningErr error
 	for i, w := range res.Warnings {
 		if i == maxWarnings {
-			fmt.Fprintln(stderr, i18n.F("warning: ... and %d more warning(s)", "aviso: ... e mais %d aviso(s)", len(res.Warnings)-maxWarnings))
+			if _, err := fmt.Fprintln(stderr, i18n.F("warning: ... and %d more warning(s)", "aviso: ... e mais %d aviso(s)", len(res.Warnings)-maxWarnings)); err != nil {
+				warningErr = fmt.Errorf(i18n.T("write backup warnings: %w", "gravar avisos do backup: %w"), err)
+			}
 			break
 		}
-		fmt.Fprintln(stderr, i18n.T("warning:", "aviso:"), w)
+		if _, err := fmt.Fprintln(stderr, i18n.T("warning:", "aviso:"), w); err != nil {
+			warningErr = errors.Join(warningErr, fmt.Errorf(i18n.T("write backup warnings: %w", "gravar avisos do backup: %w"), err))
+			break
+		}
 	}
 	if err != nil {
-		return err
+		return errors.Join(err, warningErr)
+	}
+	if warningErr != nil {
+		return warningErr
 	}
 
-	fmt.Fprintln(stdout, i18n.F("Backup created: %s (%s)", "Backup criado: %s (%s)", res.Path, humanBytes(res.Size)))
+	if _, err := fmt.Fprintln(stdout, i18n.F("Backup created: %s (%s)", "Backup criado: %s (%s)", res.Path, humanBytes(res.Size))); err != nil {
+		return fmt.Errorf(i18n.T("write backup result: %w", "gravar resultado do backup: %w"), err)
+	}
 	if res.Manifest.Encrypted {
-		fmt.Fprintln(stdout, i18n.T("Archive encrypted with age.", "Arquivo criptografado com age."))
+		if _, err := fmt.Fprintln(stdout, i18n.T("Archive encrypted with age.", "Arquivo criptografado com age.")); err != nil {
+			return fmt.Errorf(i18n.T("write backup result: %w", "gravar resultado do backup: %w"), err)
+		}
 	}
 	for _, a := range res.Manifest.Agents {
-		fmt.Fprintln(stdout, fmt.Sprintf("  %-14s %s, %s", a.ID,
+		if _, err := fmt.Fprintf(stdout, "  %-14s %s, %s\n", a.ID,
 			i18n.N(a.Files, "%d file", "%d files", "%d arquivo", "%d arquivos"),
-			humanBytes(a.Bytes)))
+			humanBytes(a.Bytes)); err != nil {
+			return fmt.Errorf(i18n.T("write backup result: %w", "gravar resultado do backup: %w"), err)
+		}
 	}
-	fmt.Fprintln(stdout, i18n.F("Summary: %d files, %s of source data, %d warning(s).",
+	if _, err := fmt.Fprintln(stdout, i18n.F("Summary: %d files, %s of source data, %d warning(s).",
 		"Resumo: %d arquivos, %s de dados de origem, %d aviso(s).",
-		res.Manifest.Files, humanBytes(res.Manifest.Bytes), len(res.Warnings)))
+		res.Manifest.Files, humanBytes(res.Manifest.Bytes), len(res.Warnings))); err != nil {
+		return fmt.Errorf(i18n.T("write backup result: %w", "gravar resultado do backup: %w"), err)
+	}
 	if !*includeAuth {
-		fmt.Fprintln(stdout, i18n.T(
+		if _, err := fmt.Fprintln(stdout, i18n.T(
 			"Credentials and tokens were not included; log in again on the destination or use --include-auth.",
 			"Credenciais e tokens não foram incluídos; faça login de novo no destino ou use --include-auth.",
-		))
+		)); err != nil {
+			return fmt.Errorf(i18n.T("write backup result: %w", "gravar resultado do backup: %w"), err)
+		}
 	}
 	return nil
 }
@@ -162,15 +186,23 @@ func listBackup(file string, stdout io.Writer) error {
 	if manifest.IncludeAuth {
 		auth = i18n.T("included", "incluída")
 	}
-	fmt.Fprintln(stdout, i18n.F("Archive: %s", "Arquivo: %s", file))
-	fmt.Fprintln(stdout, i18n.F("Format: %s; created: %s; authentication: %s",
-		"Formato: %s; criado em: %s; autenticação: %s",
-		manifest.Format, manifest.CreatedAt.Format(time.RFC3339), auth))
-	for _, a := range manifest.Agents {
-		fmt.Fprintln(stdout, fmt.Sprintf("  %-12s %s, %s", a.ID,
-			i18n.N(a.Files, "%d file", "%d files", "%d arquivo", "%d arquivos"), humanBytes(a.Bytes)))
+	if _, err := fmt.Fprintln(stdout, i18n.F("Archive: %s", "Arquivo: %s", file)); err != nil {
+		return fmt.Errorf(i18n.T("write archive listing: %w", "gravar listagem do arquivo: %w"), err)
 	}
-	fmt.Fprintln(stdout, i18n.T("Entries:", "Entradas:"))
+	if err := writeOutputLine(stdout, i18n.F("Format: %s; created: %s; authentication: %s",
+		"Formato: %s; criado em: %s; autenticação: %s",
+		manifest.Format, manifest.CreatedAt.Format(time.RFC3339), auth)); err != nil {
+		return err
+	}
+	for _, a := range manifest.Agents {
+		if err := writeOutputLine(stdout, fmt.Sprintf("  %-12s %s, %s", a.ID,
+			i18n.N(a.Files, "%d file", "%d files", "%d arquivo", "%d arquivos"), humanBytes(a.Bytes))); err != nil {
+			return err
+		}
+	}
+	if err := writeOutputLine(stdout, i18n.T("Entries:", "Entradas:")); err != nil {
+		return err
+	}
 	for _, entry := range entries {
 		typeName := entry.Type
 		switch entry.Type {
@@ -188,7 +220,9 @@ func listBackup(file string, stdout io.Writer) error {
 		if entry.Type == "symlink" {
 			line += " -> " + entry.LinkTarget
 		}
-		fmt.Fprintln(stdout, line)
+		if err := writeOutputLine(stdout, line); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -202,19 +236,20 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 		dryRun   = fs.Bool("dry-run", false, i18n.T("only show what would be restored, without writing", "só mostra o que seria restaurado, sem gravar nada"))
 		identity = fs.String("identity", "", i18n.T("age identity file for decrypting recipient-encrypted backups", "arquivo de identidade age para descriptografar backups com destinatário"))
 	)
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(stderr, i18n.T("Usage: ", "Uso: "), commandName(), i18n.T(" restore [options] <file.tar.gz[.age]>\n\nRestores configuration, skills and session history from a backup. Encrypted age backups prompt for a passphrase; use --identity for recipient-encrypted backups.\n\nOptions:\n", " restore [opções] <arquivo.tar.gz[.age]>\n\nRestaura configurações, skills e históricos de sessão de um backup. Backups age criptografados pedem uma senha; use --identity para backups criptografados para destinatário.\n\nOpções:\n"))
+		_, usageErr = fmt.Fprint(stderr, i18n.T("Usage: ", "Uso: "), commandName(), i18n.T(" restore [options] <file.tar.gz[.age]>\n\nRestores configuration, skills and session history from a backup. Encrypted age backups prompt for a passphrase; use --identity for recipient-encrypted backups.\n\nOptions:\n", " restore [opções] <arquivo.tar.gz[.age]>\n\nRestaura configurações, skills e históricos de sessão de um backup. Backups age criptografados pedem uma senha; use --identity para backups criptografados para destinatário.\n\nOpções:\n"))
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return nil
+			return usageErr
 		}
 		return err
 	}
 	if fs.NArg() != 1 {
 		fs.Usage()
-		return errors.New(i18n.T("provide the backup file", "informe o arquivo de backup"))
+		return errors.Join(errors.New(i18n.T("provide the backup file", "informe o arquivo de backup")), usageErr)
 	}
 	archive := fs.Arg(0)
 
@@ -270,41 +305,60 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 		Identities: identities,
 		Progress:   progress,
 	})
+	var conflictOutputErr error
 	if len(res.Conflicts) > 0 {
 		for i, c := range res.Conflicts {
 			if i == 8 {
-				fmt.Fprintln(stderr, i18n.F("  ... and %d more conflict(s)", "  ... e mais %d conflito(s)", len(res.Conflicts)-i))
+				if err := writeOutputLine(stderr, i18n.F("  ... and %d more conflict(s)", "  ... e mais %d conflito(s)", len(res.Conflicts)-i)); err != nil {
+					conflictOutputErr = err
+				}
 				break
 			}
-			fmt.Fprintln(stderr, i18n.T("  conflict:", "  conflito:"), c)
+			if err := writeOutputLine(stderr, i18n.T("  conflict:", "  conflito:"), c); err != nil {
+				conflictOutputErr = err
+				break
+			}
 		}
 	}
 	if err != nil {
-		return err
+		return errors.Join(err, conflictOutputErr)
+	}
+	if conflictOutputErr != nil {
+		return conflictOutputErr
 	}
 
 	if *dryRun {
-		fmt.Fprintln(stdout, i18n.F("Dry run: %s would restore %d files and %d symlinks (%s) into %s",
+		if err := writeOutputLine(stdout, i18n.F("Dry run: %s would restore %d files and %d symlinks (%s) into %s",
 			"Simulação: %s restauraria %d arquivos e %d symlinks (%s) em %s",
-			archive, res.Files, res.Symlinks, humanBytes(res.Bytes), home))
+			archive, res.Files, res.Symlinks, humanBytes(res.Bytes), home)); err != nil {
+			return err
+		}
 	} else {
-		fmt.Fprintln(stdout, i18n.F("Backup restored into %s: %d files and %d symlinks (%s)",
+		if err := writeOutputLine(stdout, i18n.F("Backup restored into %s: %d files and %d symlinks (%s)",
 			"Backup restaurado em %s: %d arquivos e %d symlinks (%s)",
-			home, res.Files, res.Symlinks, humanBytes(res.Bytes)))
+			home, res.Files, res.Symlinks, humanBytes(res.Bytes))); err != nil {
+			return err
+		}
 	}
 	for _, a := range res.Manifest.Agents {
-		fmt.Fprintln(stdout, fmt.Sprintf("  %-14s %s, %s", a.ID,
+		if err := writeOutputLine(stdout, fmt.Sprintf("  %-14s %s, %s", a.ID,
 			i18n.N(a.Files, "%d file", "%d files", "%d arquivo", "%d arquivos"),
-			humanBytes(a.Bytes)))
+			humanBytes(a.Bytes))); err != nil {
+			return err
+		}
 	}
-	fmt.Fprintln(stdout, i18n.F("Summary: %d files, %d symlinks, %s; %d conflict(s).",
+	if err := writeOutputLine(stdout, i18n.F("Summary: %d files, %d symlinks, %s; %d conflict(s).",
 		"Resumo: %d arquivos, %d symlinks, %s; %d conflito(s).",
-		res.Files, res.Symlinks, humanBytes(res.Bytes), len(res.Conflicts)))
+		res.Files, res.Symlinks, humanBytes(res.Bytes), len(res.Conflicts))); err != nil {
+		return err
+	}
 	if !res.Manifest.IncludeAuth {
-		fmt.Fprintln(stdout, i18n.T(
+		if err := writeOutputLine(stdout, i18n.T(
 			"This backup did not include credentials; if an agent asks you to log in, authenticate again.",
 			"Este backup não tinha credenciais; se algum agente pedir login, autentique-se novamente.",
-		))
+		)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -316,11 +370,19 @@ func readAgePassphrase(stderr io.Writer, confirm bool) (string, error) {
 			"o prompt de senha age exige um terminal; use --recipient ao criar o backup ou --identity ao restaurar.",
 		))
 	}
-	fmt.Fprint(stderr, i18n.T("Age passphrase: ", "Senha age: "))
-	first, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(stderr)
-	if err != nil {
-		return "", fmt.Errorf(i18n.T("read age passphrase: %w", "ler senha age: %w"), err)
+	if _, err := fmt.Fprint(stderr, i18n.T("Age passphrase: ", "Senha age: ")); err != nil {
+		return "", fmt.Errorf(i18n.T("write passphrase prompt: %w", "gravar prompt da senha: %w"), err)
+	}
+	first, readErr := term.ReadPassword(int(os.Stdin.Fd()))
+	_, newlineErr := fmt.Fprintln(stderr)
+	if readErr != nil {
+		readErr = fmt.Errorf(i18n.T("read age passphrase: %w", "ler senha age: %w"), readErr)
+	}
+	if newlineErr != nil {
+		newlineErr = fmt.Errorf(i18n.T("write passphrase prompt: %w", "gravar prompt da senha: %w"), newlineErr)
+	}
+	if err := errors.Join(readErr, newlineErr); err != nil {
+		return "", err
 	}
 	defer clear(first)
 	if len(first) == 0 {
@@ -329,11 +391,19 @@ func readAgePassphrase(stderr io.Writer, confirm bool) (string, error) {
 	if !confirm {
 		return string(first), nil
 	}
-	fmt.Fprint(stderr, i18n.T("Confirm age passphrase: ", "Confirme a senha age: "))
-	second, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(stderr)
-	if err != nil {
-		return "", fmt.Errorf(i18n.T("read age passphrase confirmation: %w", "ler confirmação da senha age: %w"), err)
+	if _, err := fmt.Fprint(stderr, i18n.T("Confirm age passphrase: ", "Confirme a senha age: ")); err != nil {
+		return "", fmt.Errorf(i18n.T("write passphrase confirmation prompt: %w", "gravar prompt de confirmação da senha: %w"), err)
+	}
+	second, readErr := term.ReadPassword(int(os.Stdin.Fd()))
+	_, newlineErr = fmt.Fprintln(stderr)
+	if readErr != nil {
+		readErr = fmt.Errorf(i18n.T("read age passphrase confirmation: %w", "ler confirmação da senha age: %w"), readErr)
+	}
+	if newlineErr != nil {
+		newlineErr = fmt.Errorf(i18n.T("write passphrase confirmation prompt: %w", "gravar prompt de confirmação da senha: %w"), newlineErr)
+	}
+	if err := errors.Join(readErr, newlineErr); err != nil {
+		return "", err
 	}
 	defer clear(second)
 	if string(first) != string(second) {

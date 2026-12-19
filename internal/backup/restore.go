@@ -52,18 +52,22 @@ type ArchiveEntry struct {
 }
 
 // Inspect validates and lists a backup archive without extracting its files.
-func Inspect(file string) (Manifest, []ArchiveEntry, error) {
-	manifest, _, err := scanArchive(file, nil)
+func Inspect(file string) (manifest Manifest, entries []ArchiveEntry, retErr error) {
+	scannedManifest, _, err := scanArchive(file, nil)
 	if err != nil {
 		return Manifest{}, nil, err
 	}
+	manifest = scannedManifest
 	_, _, tr, closeFn, err := openTar(file, nil)
 	if err != nil {
 		return Manifest{}, nil, err
 	}
-	defer closeFn()
+	defer func() {
+		if err := closeFn(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("inspect: close archive: %w", "inspecionar: fechar arquivo: %w"), err))
+		}
+	}()
 
-	var entries []ArchiveEntry
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -97,7 +101,7 @@ func Inspect(file string) (Manifest, []ArchiveEntry, error) {
 }
 
 // Restore extracts a backup archive into the destination home.
-func Restore(opts RestoreOptions) (RestoreResult, error) {
+func Restore(opts RestoreOptions) (res RestoreResult, retErr error) {
 	if opts.Home == "" {
 		return RestoreResult{}, errors.New(i18n.T("restore: destination home not provided", "restore: home de destino não informado"))
 	}
@@ -113,7 +117,7 @@ func Restore(opts RestoreOptions) (RestoreResult, error) {
 	if err != nil {
 		return RestoreResult{}, err
 	}
-	res := RestoreResult{Manifest: manifest}
+	res = RestoreResult{Manifest: manifest}
 
 	for _, e := range entries {
 		if err := validateRestoreParents(home, e.rel); err != nil {
@@ -161,7 +165,11 @@ func Restore(opts RestoreOptions) (RestoreResult, error) {
 	if err != nil {
 		return res, err
 	}
-	defer closeFn()
+	defer func() {
+		if err := closeFn(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("restore: close archive: %w", "restore: fechar arquivo: %w"), err))
+		}
+	}()
 
 	progressDone := 0
 	for {
@@ -240,16 +248,18 @@ func validateRestoreParents(home, rel string) error {
 	return nil
 }
 
-func scanArchive(file string, identities []age.Identity) (Manifest, []archiveEntry, error) {
+func scanArchive(file string, identities []age.Identity) (manifest Manifest, entries []archiveEntry, retErr error) {
 	_, _, tr, closeFn, err := openTar(file, identities)
 	if err != nil {
 		return Manifest{}, nil, err
 	}
-	defer closeFn()
+	defer func() {
+		if err := closeFn(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("restore: close archive: %w", "restore: fechar arquivo: %w"), err))
+		}
+	}()
 
-	var manifest Manifest
 	foundManifest := false
-	var entries []archiveEntry
 	seen := map[string]bool{}
 
 	for {
@@ -307,26 +317,30 @@ func scanArchive(file string, identities []age.Identity) (Manifest, []archiveEnt
 	return manifest, entries, nil
 }
 
-func openTar(file string, identities []age.Identity) (*os.File, *gzip.Reader, *tar.Reader, func(), error) {
+func openTar(file string, identities []age.Identity) (*os.File, *gzip.Reader, *tar.Reader, func() error, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("restore: abrir %s: %w", file, err)
 	}
 	archive, err := archiveReader(f, identities)
 	if err != nil {
-		f.Close()
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, errors.Join(err, closeArchiveFile(f))
 	}
 	gz, err := gzip.NewReader(archive)
 	if err != nil {
-		f.Close()
-		return nil, nil, nil, nil, fmt.Errorf("restore: gzip: %w", err)
+		return nil, nil, nil, nil, errors.Join(fmt.Errorf("restore: gzip: %w", err), closeArchiveFile(f))
 	}
 	tr := tar.NewReader(gz)
-	return f, gz, tr, func() {
-		gz.Close()
-		f.Close()
+	return f, gz, tr, func() error {
+		return errors.Join(gz.Close(), f.Close())
 	}, nil
+}
+
+func closeArchiveFile(file *os.File) error {
+	if err := file.Close(); err != nil {
+		return fmt.Errorf(i18n.T("restore: close archive file: %w", "restore: fechar arquivo do backup: %w"), err)
+	}
+	return nil
 }
 
 func cleanArchiveName(name string) (string, error) {
@@ -406,7 +420,7 @@ func restoreSymlink(dst, link string, force bool) error {
 	return os.Symlink(link, dst)
 }
 
-func restoreFile(dst string, hdr *tar.Header, r io.Reader, force bool) error {
+func restoreFile(dst string, hdr *tar.Header, r io.Reader, force bool) (retErr error) {
 	parent := filepath.Dir(dst)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
@@ -429,18 +443,27 @@ func restoreFile(dst string, hdr *tar.Header, r io.Reader, force bool) error {
 	}
 	tmpName := tmp.Name()
 	cleanup := true
+	tmpOpen := true
 	defer func() {
+		if tmpOpen {
+			if err := tmp.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf(i18n.T("restore: close temporary file: %w", "restore: fechar arquivo temporário: %w"), err))
+			}
+		}
 		if cleanup {
-			tmp.Close()
-			os.Remove(tmpName)
+			if err := os.Remove(tmpName); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				retErr = errors.Join(retErr, fmt.Errorf(i18n.T("restore: remove temporary file: %w", "restore: remover arquivo temporário: %w"), err))
+			}
 		}
 	}()
 	if err := tmp.Chmod(mode); err != nil {
 		return err
 	}
 	if err := writeRestored(tmp, tmpName, hdr, r); err != nil {
+		tmpOpen = false
 		return err
 	}
+	tmpOpen = false
 	if err := os.Rename(tmpName, dst); err != nil {
 		return err
 	}
@@ -450,11 +473,13 @@ func restoreFile(dst string, hdr *tar.Header, r io.Reader, force bool) error {
 
 func writeRestored(f *os.File, name string, hdr *tar.Header, r io.Reader) error {
 	if _, err := io.Copy(f, r); err != nil {
-		f.Close()
+		if closeErr := f.Close(); closeErr != nil {
+			return errors.Join(err, fmt.Errorf(i18n.T("restore: close %s: %w", "restore: fechar %s: %w"), name, closeErr))
+		}
 		return err
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return fmt.Errorf(i18n.T("restore: close %s: %w", "restore: fechar %s: %w"), name, err)
 	}
 	if !hdr.ModTime.IsZero() {
 		_ = os.Chtimes(name, hdr.ModTime, hdr.ModTime)

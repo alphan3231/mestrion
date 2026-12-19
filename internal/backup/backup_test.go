@@ -33,11 +33,20 @@ func readTar(t *testing.T, archive string) (Manifest, map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Errorf("close archive: %v", err)
+		}
+	}()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		if err := gz.Close(); err != nil {
+			t.Errorf("close gzip reader: %v", err)
+		}
+	}()
 	tr := tar.NewReader(gz)
 	var m Manifest
 	files := map[string]string{}
@@ -489,11 +498,18 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Errorf("close archive: %v", err)
+		}
+	}()
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 	manifest := Manifest{Format: format}
-	b, _ := json.Marshal(manifest)
+	b, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
 		t.Fatal(err)
 	}
@@ -508,8 +524,12 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 			t.Fatal(err)
 		}
 	}
-	tw.Close()
-	gz.Close()
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestRestoreRejectsTraversal(t *testing.T) {
@@ -540,16 +560,47 @@ func TestRestoreRejectsSymlinkEscape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fileClosed := false
+	defer func() {
+		if !fileClosed {
+			if err := f.Close(); err != nil {
+				t.Errorf("close archive: %v", err)
+			}
+		}
+	}()
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
-	b, _ := json.Marshal(Manifest{Format: Format})
-	tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg})
-	tw.Write(b)
-	tw.WriteHeader(&tar.Header{Name: "files/.copilot/evil", Typeflag: tar.TypeSymlink, Linkname: "../../outside"})
-	tw.WriteHeader(&tar.Header{Name: "files/.copilot/evil2", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
-	tw.Close()
-	gz.Close()
-	f.Close()
+	b, err := json.Marshal(Manifest{Format: Format})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []struct {
+		name string
+		path string
+	}{
+		{name: "files/.copilot/evil", path: "../../outside"},
+		{name: "files/.copilot/evil2", path: "/etc/passwd"},
+	} {
+		if err := tw.WriteHeader(&tar.Header{Name: link.name, Typeflag: tar.TypeSymlink, Linkname: link.path}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fileClosed = true
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Restore(RestoreOptions{Archive: archive, Home: t.TempDir()}); err == nil {
 		t.Fatal("expected symlink escape to be rejected")
 	}

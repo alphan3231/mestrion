@@ -69,8 +69,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs.StringVar(&model, "m", "", i18n.T("alias for --model", "atalho para --model"))
 	fs.StringVar(&preset, "preset", "", i18n.T("skill preset to attach to the first message", "preset de skills a anexar na primeira mensagem"))
 	fs.StringVar(&preset, "p", "", i18n.T("alias for --preset", "atalho para --preset"))
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(stderr, i18n.T(
+		_, usageErr = fmt.Fprint(stderr, i18n.T(
 			"Usage: ",
 			"Uso: ",
 		), name, i18n.T(
@@ -82,13 +83,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return nil
+			return usageErr
 		}
 		return err
 	}
 	if *showVersion {
-		fmt.Fprintln(stdout, name+" "+version.String())
-		return nil
+		return writeOutputLine(stdout, name+" "+version.String())
 	}
 
 	home, err := os.UserHomeDir()
@@ -189,4 +189,11 @@ func commandName() string {
 		return "mestrion"
 	}
 	return name
+}
+
+func writeOutputLine(out io.Writer, args ...any) error {
+	if _, err := fmt.Fprintln(out, args...); err != nil {
+		return fmt.Errorf(i18n.T("write command output: %w", "gravar saída do comando: %w"), err)
+	}
+	return nil
 }

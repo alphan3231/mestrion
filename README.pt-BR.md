@@ -5,6 +5,12 @@
 [![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go)](https://golang.org)
 [![Protocol: ACP](https://img.shields.io/badge/protocol-ACP-blue?style=flat-square)](https://agentclientprotocol.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+[![CI](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml/badge.svg)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
+[![Verificação de cobertura](https://img.shields.io/github/actions/workflow/status/winstonajr/mestrion/ci.yml?branch=develop&label=coverage%20check)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/winstonajr/mestrion)](https://github.com/winstonajr/mestrion/releases)
+[![Downloads](https://img.shields.io/github/downloads/winstonajr/mestrion/total)](https://github.com/winstonajr/mestrion/releases)
+[![Go Report Card](https://goreportcard.com/badge/github.com/winstonajr/mestrion)](https://goreportcard.com/report/github.com/winstonajr/mestrion)
+[![Licença: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Interface de terminal (TUI) para comandar os cinco agentes de código mais usados através do Agent Client Protocol (ACP) — Claude Code, OpenAI Codex, Gemini (Antigravity CLI), OpenCode e GitHub Copilot — com backup e restauração em um comando de todas as configurações, skills, MCPs e do histórico completo de sessões de cada agente para migrar entre máquinas.
 
