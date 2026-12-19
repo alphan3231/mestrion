@@ -46,6 +46,7 @@ Agents not installed are flagged in `--help` and rejected with a clear error. Us
   - **Gemini (Antigravity CLI)**: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then `agy login`
   - **OpenCode**: `curl -fsSL https://opencode.ai/v2/install | bash`, then `opencode auth login`
   - **GitHub Copilot**: `curl -fsSL https://gh.io/copilot-install | bash`, then `copilot login`
+- Claude Code and Codex run through the ACP adapters `claude-agent-acp` and `codex-acp`; make sure the adapter binaries are on `PATH` (or pass `--bin`)
 - Optional: `sqlite3` CLI for consistent online snapshots of OpenCode and Codex databases during backup (without it, databases are copied raw with a warning)
 
 ### Install

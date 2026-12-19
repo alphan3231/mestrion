@@ -46,6 +46,7 @@ Agentes não instalados são sinalizados no `--help` e rejeitados com mensagem c
   - **Gemini (Antigravity CLI)**: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, depois `agy login`
   - **OpenCode**: `curl -fsSL https://opencode.ai/v2/install | bash`, depois `opencode auth login`
   - **GitHub Copilot**: `curl -fsSL https://gh.io/copilot-install | bash`, depois `copilot login`
+- Claude Code e Codex rodam pelos adaptadores ACP `claude-agent-acp` e `codex-acp`; garanta que os binários dos adaptadores estejam no `PATH` (ou use `--bin`)
 - Opcional: CLI `sqlite3` para snapshots online consistentes dos bancos do OpenCode e do Codex durante o backup (sem ele, os bancos são copiados como arquivos brutos com um aviso)
 
 ### Instalação
