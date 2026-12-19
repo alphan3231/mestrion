@@ -16,12 +16,16 @@ import (
 const ageHeader = "age-encryption.org/v1"
 
 // IsEncrypted reports whether file starts with the age file format header.
-func IsEncrypted(file string) (bool, error) {
+func IsEncrypted(file string) (encrypted bool, retErr error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return false, fmt.Errorf(i18n.T("backup: open archive: %w", "backup: abrir arquivo: %w"), err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("backup: close archive: %w", "backup: fechar arquivo: %w"), err))
+		}
+	}()
 	reader := bufio.NewReader(f)
 	header, err := reader.Peek(len(ageHeader))
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, bufio.ErrBufferFull) {

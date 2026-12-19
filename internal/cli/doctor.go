@@ -38,13 +38,14 @@ func runDoctor(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet(commandName()+" doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	jsonOutput := fs.Bool("json", false, i18n.T("output JSON", "gera saída JSON"))
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(stderr, i18n.T("Usage: ", "Uso: "), commandName(), " doctor [--json]\n")
+		_, usageErr = fmt.Fprint(stderr, i18n.T("Usage: ", "Uso: "), commandName(), " doctor [--json]\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return nil
+			return usageErr
 		}
 		return err
 	}
@@ -64,12 +65,10 @@ func runDoctor(args []string, stdout, stderr io.Writer) error {
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(report)
 	}
-	printDoctor(stdout, report)
-	return nil
+	return printDoctor(stdout, report)
 }
 
-func diagnose(home string) (doctorReport, error) {
-	report := doctorReport{}
+func diagnose(home string) (report doctorReport, retErr error) {
 	_, sqliteErr := exec.LookPath("sqlite3")
 	report.SQLite3 = sqliteErr == nil
 
@@ -77,7 +76,11 @@ func diagnose(home string) (doctorReport, error) {
 	if err != nil {
 		return report, fmt.Errorf(i18n.T("create doctor workspace: %w", "criar espaço temporário do doctor: %w"), err)
 	}
-	defer os.RemoveAll(tmp)
+	defer func() {
+		if err := os.RemoveAll(tmp); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("remove doctor workspace: %w", "remover espaço temporário do doctor: %w"), err))
+		}
+	}()
 
 	for _, profile := range agent.All() {
 		item := doctorAgent{
@@ -124,8 +127,10 @@ func diagnose(home string) (doctorReport, error) {
 	return report, nil
 }
 
-func printDoctor(out io.Writer, report doctorReport) {
-	fmt.Fprintln(out, i18n.T("Mestrion readiness report", "Relatório de diagnóstico do Mestrion"))
+func printDoctor(out io.Writer, report doctorReport) error {
+	if err := writeOutputLine(out, i18n.T("Mestrion readiness report", "Relatório de diagnóstico do Mestrion")); err != nil {
+		return err
+	}
 	for _, item := range report.Agents {
 		status := i18n.T("not installed", "não instalado")
 		version := i18n.T("unknown", "desconhecida")
@@ -139,19 +144,25 @@ func printDoctor(out io.Writer, report doctorReport) {
 		if item.CredentialsPresent {
 			auth = i18n.T("credentials file detected (authentication not verified)", "arquivo de credenciais detectado (autenticação não verificada)")
 		}
-		fmt.Fprintln(out, i18n.F("%s (%s): %s; version: %s; estimated backup: %s",
+		if err := writeOutputLine(out, i18n.F("%s (%s): %s; version: %s; estimated backup: %s",
 			"%s (%s): %s; versão: %s; backup estimado: %s",
-			item.Name, item.ID, status, version, humanBytes(item.EstimatedBytes)))
-		fmt.Fprintln(out, "  "+auth)
+			item.Name, item.ID, status, version, humanBytes(item.EstimatedBytes))); err != nil {
+			return err
+		}
+		if err := writeOutputLine(out, "  "+auth); err != nil {
+			return err
+		}
 		for _, warning := range item.Warnings {
-			fmt.Fprintln(out, "  "+i18n.T("warning: ", "aviso: ")+warning)
+			if err := writeOutputLine(out, "  "+i18n.T("warning: ", "aviso: ")+warning); err != nil {
+				return err
+			}
 		}
 	}
 	sqlite := i18n.T("not found", "não encontrado")
 	if report.SQLite3 {
 		sqlite = i18n.T("available", "disponível")
 	}
-	fmt.Fprintln(out, i18n.F("sqlite3: %s", "sqlite3: %s", sqlite))
+	return writeOutputLine(out, i18n.F("sqlite3: %s", "sqlite3: %s", sqlite))
 }
 
 func truncate(value string, limit int) string {

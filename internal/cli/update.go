@@ -30,15 +30,16 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	fs := flag.NewFlagSet(name+" update", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	var usageErr error
 	fs.Usage = func() {
-		fmt.Fprint(stderr, i18n.T("Usage: ", "Uso: "), name, i18n.T(
+		_, usageErr = fmt.Fprint(stderr, i18n.T("Usage: ", "Uso: "), name, i18n.T(
 			" update\nChecks the latest GitHub release and prints instructions for checksum-verifying installers.\n",
 			" update\nVerifica a última release do GitHub e mostra instruções para instaladores que conferem checksums.\n",
 		))
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return nil
+			return usageErr
 		}
 		return err
 	}
@@ -56,22 +57,24 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	latest := strings.TrimPrefix(tag, "v")
 	current := strings.TrimPrefix(version.Version, "v")
 	if latest == current {
-		fmt.Fprintln(stdout, i18n.F("Mestrion %s is up to date.", "O Mestrion %s está atualizado.", version.Version))
-		return nil
+		return writeOutputLine(stdout, i18n.F("Mestrion %s is up to date.", "O Mestrion %s está atualizado.", version.Version))
 	}
 
-	fmt.Fprintln(stdout, i18n.F("Latest release: %s (current version: %s).",
+	if err := writeOutputLine(stdout, i18n.F("Latest release: %s (current version: %s).",
 		"Última release: %s (versão atual: %s).",
-		tag, version.Version))
-	fmt.Fprintln(stdout, "https://github.com/winstonajr/mestrion/releases/latest")
-	fmt.Fprintln(stdout, i18n.T(
+		tag, version.Version)); err != nil {
+		return err
+	}
+	if err := writeOutputLine(stdout, "https://github.com/winstonajr/mestrion/releases/latest"); err != nil {
+		return err
+	}
+	return writeOutputLine(stdout, i18n.T(
 		"Install with install.sh on Linux/macOS/WSL or install.ps1 on Windows; both verify SHA-256 checksums.",
 		"Instale com install.sh no Linux/macOS/WSL ou install.ps1 no Windows; ambos verificam checksums SHA-256.",
 	))
-	return nil
 }
 
-func fetchLatestRelease(ctx context.Context, client *http.Client, endpoint string) (string, error) {
+func fetchLatestRelease(ctx context.Context, client *http.Client, endpoint string) (tag string, retErr error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return "", fmt.Errorf(i18n.T("create release request: %w", "criar solicitação da release: %w"), err)
@@ -82,7 +85,11 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, endpoint strin
 	if err != nil {
 		return "", fmt.Errorf(i18n.T("check latest release: %w", "verificar última release: %w"), err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("close release response: %w", "fechar resposta da release: %w"), err))
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf(i18n.T("GitHub release check returned HTTP %d", "a verificação da release no GitHub retornou HTTP %d"), resp.StatusCode)
 	}

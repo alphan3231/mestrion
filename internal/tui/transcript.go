@@ -218,13 +218,6 @@ func (t *transcript) render() string {
 	return strings.Join(parts, "\n\n")
 }
 
-func (t *transcript) wrap(s string, indent int) string {
-	w := max(t.width-indent, 10)
-	pad := strings.Repeat(" ", indent)
-	lines := strings.Split(wordwrap.String(s, w), "\n")
-	return pad + strings.Join(lines, "\n"+pad)
-}
-
 // prefixed wraps text under a gutter made of a first-line and continuation
 // prefix, keeping padding within the transcript width.
 func (t *transcript) prefixed(text, first, cont string, st lipgloss.Style) string {
