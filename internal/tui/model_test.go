@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/winstonajr/mestrion/internal/acp"
+	"github.com/winstonajr/mestrion/internal/agent"
 )
 
 var testModels = []acp.Model{
@@ -72,5 +73,19 @@ func TestModelSlashCommandAliases(t *testing.T) {
 	}
 	if !m.isLocal("model") || !m.isLocal("modelo") {
 		t.Fatal("model command alias is not recognized as local")
+	}
+}
+
+func TestThemeSlashCommandOpensPicker(t *testing.T) {
+	m := New(agent.Profile{}, nil, Options{Theme: defaultThemeID}, nil, nil)
+	if _, ok := m.runLocalCommand("/theme"); !ok {
+		t.Fatal("/theme was not handled locally")
+	}
+	if m.overlay != overlayThemes {
+		t.Fatalf("/theme opened overlay %d, want theme picker", m.overlay)
+	}
+	m.closeOverlay()
+	if _, ok := m.runLocalCommand("/tema"); !ok || m.overlay != overlayThemes {
+		t.Fatal("/tema was not handled locally")
 	}
 }

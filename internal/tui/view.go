@@ -21,33 +21,91 @@ func (m *Model) inputColor() lipgloss.AdaptiveColor {
 	return colorAccent
 }
 
+func (m *Model) contentWidth() int {
+	return min(max(m.width, 1), 100)
+}
+
+func (m *Model) compactLayout() bool {
+	return m.width < 64 || m.height < 16
+}
+
+func (m *Model) wideLayout() bool {
+	return m.width >= 92 && m.height >= 22
+}
+
+func (m *Model) headerHeight() int {
+	if m.wideLayout() {
+		return 2
+	}
+	return 1
+}
+
+func (m *Model) showHints() bool {
+	return m.width >= 44 && m.height >= 12
+}
+
+func (m *Model) suggestionWindow() (start, count int) {
+	if len(m.sugg) == 0 {
+		return 0, 0
+	}
+	reserved := m.headerHeight() + m.input.Height() + m.statusHeight() + 1
+	if m.showHints() && m.overlay == overlayNone {
+		reserved++
+	}
+	if len(m.pending) > 0 {
+		reserved++
+	}
+	count = min(len(m.sugg), max(m.height-reserved, 0))
+	if count == 0 {
+		return 0, 0
+	}
+	start = max(m.suggIdx-count+1, 0)
+	if start+count > len(m.sugg) {
+		start = len(m.sugg) - count
+	}
+	return start, count
+}
+
 func (m *Model) chromeHeight() int {
-	h := 2 + (m.input.Height() + 2) + 1 + 1
-	h += len(m.sugg)
+	h := m.headerHeight() + m.input.Height() + m.statusHeight()
+	if m.showHints() && m.overlay == overlayNone {
+		h++
+	}
+	_, suggestions := m.suggestionWindow()
+	h += suggestions
 	if len(m.pending) > 0 {
 		h++
 	}
-	if m.overlay == overlayPermission && len(m.perms) > 0 {
-		h += 2 + lipgloss.Height(m.viewPermission(m.width))
-	}
 	return h
+}
+
+func (m *Model) statusHeight() int {
+	if m.contentWidth() < 64 && (m.modelID != "" || m.mode != "") {
+		return 2
+	}
+	return 1
 }
 
 func (m *Model) layout() {
 	if m.width == 0 {
 		return
 	}
-	m.input.SetWidth(max(m.width-4, 10))
-	vh := max(m.height-m.chromeHeight(), 3)
+	inputHeight := 2
+	if m.width < 64 || m.height < 18 {
+		inputHeight = 1
+	}
+	m.input.SetHeight(inputHeight)
+	m.input.SetWidth(max(m.contentWidth()-2, 1))
+	vh := max(m.height-m.chromeHeight(), 1)
 	if !m.ready {
-		m.vp = viewport.New(m.width, vh)
+		m.vp = viewport.New(m.contentWidth(), vh)
 		m.vp.KeyMap = viewport.KeyMap{}
 		m.vp.MouseWheelDelta = 3
 		m.ready = true
 	} else {
-		m.vp.Width, m.vp.Height = m.width, vh
+		m.vp.Width, m.vp.Height = m.contentWidth(), vh
 	}
-	m.tr.setWidth(m.width)
+	m.tr.setWidth(m.contentWidth())
 	m.refresh()
 }
 
@@ -69,17 +127,14 @@ func (m *Model) View() string {
 		return "\n  " + trf("Connecting to %s…", "Conectando ao %s…", m.profile.Name)
 	}
 	var b strings.Builder
-	b.WriteString(m.header())
+	b.WriteString(m.centerContent(m.header()))
 	b.WriteString("\n")
 	b.WriteString(m.body())
 	b.WriteString("\n")
 
-	if m.overlay == overlayPermission && len(m.perms) > 0 {
-		b.WriteString("\n")
-		b.WriteString(m.viewPermission(m.width))
-		b.WriteString("\n\n")
-	}
-	for i, s := range m.sugg {
+	start, count := m.suggestionWindow()
+	for i := start; i < start+count; i++ {
+		s := m.sugg[i]
 		prefix := "    "
 		name := "/" + s.Name
 		if i == m.suggIdx {
@@ -93,10 +148,11 @@ func (m *Model) View() string {
 		case m.isSkill(s.Name):
 			tag = "  " + styleSecondary.Render("skill")
 		}
-		avail := m.width - 4 - ansi.StringWidth("/"+s.Name) - lipgloss.Width(tag) - 2
+		width := m.contentWidth()
+		avail := width - 4 - ansi.StringWidth("/"+s.Name) - lipgloss.Width(tag) - 2
 		desc := ansi.Truncate(s.Description, max(avail, 0), "…")
 		line := prefix + name + tag + "  " + styleMuted.Render(desc)
-		b.WriteString(ansi.Truncate(line, m.width, "…") + "\n")
+		b.WriteString(m.centerContent(ansi.Truncate(line, width, "…")) + "\n")
 	}
 	if len(m.pending) > 0 {
 		names := make([]string, len(m.pending))
@@ -104,78 +160,123 @@ func (m *Model) View() string {
 			names[i] = styleAccent.Render(n)
 		}
 		line := "  " + styleSecondary.Render("◇") + " " + styleMuted.Render("skills") + "  " + strings.Join(names, "  ")
-		b.WriteString(ansi.Truncate(line, m.width, "…") + "\n")
+		b.WriteString(m.centerContent(ansi.Truncate(line, m.contentWidth(), "…")) + "\n")
 	}
-	b.WriteString(inputBox(m.inputColor(), m.width).Render(m.input.View()))
+	b.WriteString(m.centerContent(m.inputView()))
 	b.WriteString("\n")
-	b.WriteString(m.statusLine())
-	b.WriteString("\n")
-	b.WriteString(m.hintLine())
+	b.WriteString(m.centerContent(m.statusLine()))
+	if hints := m.hintLine(); hints != "" {
+		b.WriteString("\n")
+		b.WriteString(m.centerContent(hints))
+	}
 	return b.String()
+}
+
+func (m *Model) inputView() string {
+	input := m.input
+	prompt := lipgloss.NewStyle().Foreground(m.inputColor()).Bold(true)
+	input.FocusedStyle.Prompt = prompt
+	input.BlurredStyle.Prompt = prompt
+	return input.View()
+}
+
+func (m *Model) centerContent(content string) string {
+	margin := max((m.width-m.contentWidth())/2, 0)
+	if margin == 0 {
+		return content
+	}
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		lines[i] = strings.Repeat(" ", margin) + line
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m *Model) body() string {
 	h := m.vp.Height
+	w := m.contentWidth()
+	var content string
 	switch m.overlay {
 	case overlaySkills:
-		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewPicker(min(m.width, 100), h))
+		content = m.viewPicker(w, h)
 	case overlaySessions:
-		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewSessions(min(m.width, 100), h))
+		content = m.viewSessions(w, h)
+	case overlayPermission:
+		if len(m.perms) > 0 {
+			content = m.viewPermission(w, h)
+		} else {
+			content = m.vp.View()
+		}
 	case overlayPalette:
-		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewPalette(min(m.width, 72)))
+		content = m.viewPalette(min(w, 72), h)
 	case overlayModel:
-		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewModelPicker(min(m.width, 80), h))
+		content = m.viewModelPicker(min(w, 80), h)
 	case overlayAgents:
-		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewAgentPicker(min(m.width, 80)))
+		content = m.viewAgentPicker(min(w, 80), h)
 	case overlayAgentConfirm:
-		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewAgentConfirm(min(m.width, 100), h))
+		content = m.viewAgentConfirm(w, h)
+	case overlayThemes:
+		content = m.viewThemePicker(w, h)
+	default:
+		if len(m.tr.entries) == 0 {
+			content = lipgloss.Place(w, h, lipgloss.Left, lipgloss.Center, m.welcome(h))
+		} else {
+			content = m.vp.View()
+		}
 	}
-	if len(m.tr.entries) == 0 {
-		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.welcome())
-	}
-	return m.vp.View()
+	return m.centerContent(lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, content))
 }
 
-func (m *Model) welcome() string {
-	lines := []string{
-		styleAccent.Render("◍"),
-		styleTitle.Render("mestrion"),
-		styleMuted.Render(tr("Terminal interface for ", "Interface de terminal para ") + m.profile.Name),
-		"",
+func (m *Model) welcome(height int) string {
+	width := max(m.contentWidth()-2, 1)
+	lines := []string{ansi.Truncate(styleTitle.Render(tr("Ready for your next task.", "Pronto para sua próxima tarefa.")), width, "…")}
+	if height > 1 {
+		lines = append(lines, ansi.Truncate(styleMuted.Render(tr("Type a request below, or / for commands and skills.", "Digite uma tarefa abaixo ou / para comandos e skills.")), width, "…"))
 	}
 	if m.sessionID == "" {
-		lines = append(lines, spinner(m.frame)+" "+styleMuted.Render(tr("Opening session…", "Abrindo sessão…")))
-	} else {
-		left := [][2]string{{"ctrl+k", tr("commands", "comandos")}, {"ctrl+s", "skills"}, {"ctrl+n", tr("new session", "nova sessão")}}
-		right := [][2]string{{"ctrl+l", tr("model", "modelo")}, {"ctrl+r", tr("sessions", "sessões")}, {"ctrl+g", tr("agent", "agente")}}
-		leftW := 0
-		for _, h := range left {
-			leftW = max(leftW, lipgloss.Width(keyHint(h[0], h[1])))
-		}
-		for i := range left {
-			lc, rc := keyHint(left[i][0], left[i][1]), keyHint(right[i][0], right[i][1])
-			pad := strings.Repeat(" ", max(leftW-lipgloss.Width(lc), 0))
-			lines = append(lines, lc+pad+"      "+rc)
+		lines = append(lines, ansi.Truncate(spinner(m.frame)+" "+styleMuted.Render(tr("Opening session…", "Abrindo sessão…")), width, "…"))
+	} else if height > 2 {
+		if m.contentWidth() < 48 {
+			lines = append(lines, ansi.Truncate(keyHints("ctrl+g", tr("switch agent", "trocar agente")), width, "…"))
+		} else if m.contentWidth() < 64 {
+			lines = append(lines, ansi.Truncate(keyHints("ctrl+k", tr("commands", "comandos"), "ctrl+g", tr("agent", "agente")), width, "…"))
+		} else {
+			lines = append(lines, ansi.Truncate(keyHints("ctrl+k", tr("commands", "comandos"), "ctrl+g", tr("agent", "agente"), "ctrl+l", tr("model", "modelo")), width, "…"))
 		}
 	}
-	return lipgloss.NewStyle().Align(lipgloss.Center).Render(strings.Join(lines, "\n"))
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m *Model) header() string {
-	left := " " + styleAccent.Render("◍") + " " + styleTitle.Render("mestrion") + "  " + styleFaint.Render(m.profile.Name+" · "+shortPath(m.opts.Cwd))
-	var line string
-	if m.title != "" {
-		right := styleMuted.Render(m.title)
-		gap := m.width - lipgloss.Width(left) - lipgloss.Width(right) - 2
-		if gap >= 2 {
-			line = left + strings.Repeat(" ", gap) + right + " "
-		} else {
-			line = ansi.Truncate(left, m.width, "…")
-		}
-	} else {
-		line = ansi.Truncate(left, m.width, "…")
+	left := " " + styleAccent.Render("▌") + " " + styleTitle.Render("mestrion") +
+		"   " + styleSecondary.Render("● "+m.profile.Name)
+	if m.compactLayout() {
+		return ansi.Truncate(left, m.contentWidth(), "…")
 	}
-	rule := styleRule.Render(strings.Repeat("─", max(m.width, 1)))
+	path := styleFaint.Render(shortPath(m.opts.Cwd))
+	if !m.wideLayout() {
+		gap := m.contentWidth() - lipgloss.Width(left) - lipgloss.Width(path) - 2
+		if gap >= 1 {
+			return left + strings.Repeat(" ", gap) + path
+		}
+		return ansi.Truncate(left, m.contentWidth(), "…")
+	}
+	right := path
+	if m.title != "" {
+		right = styleMuted.Render(m.title) + "  " + path
+	}
+	gap := m.contentWidth() - lipgloss.Width(left) - lipgloss.Width(right) - 1
+	if gap < 1 {
+		right = ansi.Truncate(right, max(m.contentWidth()-lipgloss.Width(left)-2, 1), "…")
+		gap = 1
+	}
+	line := left + strings.Repeat(" ", gap) + right
+	accentWidth := min(m.contentWidth(), 8)
+	rule := styleAccent.Render(strings.Repeat("━", accentWidth)) +
+		styleRule.Render(strings.Repeat("─", max(m.contentWidth()-accentWidth, 0)))
 	return line + "\n" + rule
 }
 
@@ -215,18 +316,24 @@ func (m *Model) statusLine() string {
 	if m.mode != "" {
 		chips = append(chips, styleMuted.Render(m.modeLabel(m.mode)))
 	}
-	if m.size > 0 {
+	if m.size > 0 && m.contentWidth() >= 78 {
 		chips = append(chips, contextBar(m.used, m.size))
 	}
-	sep := styleRule.Render("  │  ")
-	for len(chips) > 0 {
-		right := strings.Join(chips, sep)
-		if gap := m.width - lipgloss.Width(left) - lipgloss.Width(right) - 2; gap >= 2 {
-			return left + strings.Repeat(" ", gap) + right + " "
-		}
-		chips = chips[:len(chips)-1]
+
+	if m.contentWidth() < 64 && len(chips) > 0 {
+		right := "  " + strings.Join(chips, styleRule.Render("  ·  "))
+		return ansi.Truncate(left, m.contentWidth(), "…") + "\n" +
+			ansi.Truncate(right, m.contentWidth(), "…")
 	}
-	return ansi.Truncate(left, m.width, "…")
+	if m.wideLayout() && len(chips) > 0 {
+		right := strings.Join(chips, styleRule.Render("  ·  "))
+		if gap := m.contentWidth() - lipgloss.Width(left) - lipgloss.Width(right) - 1; gap >= 2 {
+			return left + strings.Repeat(" ", gap) + right
+		}
+	}
+	parts := append([]string{left}, chips...)
+	line := strings.Join(parts, styleRule.Render("  ·  "))
+	return ansi.Truncate(line, m.contentWidth(), "…")
 }
 
 func contextBar(used, size int64) string {
@@ -239,16 +346,27 @@ func contextBar(used, size int64) string {
 }
 
 func (m *Model) hintLine() string {
+	if !m.showHints() {
+		return ""
+	}
 	var hints string
 	switch {
 	case m.overlay != overlayNone:
 		return ""
 	case m.busy:
-		hints = keyHints("esc", tr("cancels the turn", "cancela o turno"), "ctrl+g", tr("agent", "agente"), "ctrl+t", tr("thinking", "pensamentos"))
+		if m.contentWidth() < 64 {
+			hints = keyHints("esc", tr("cancel", "cancela"), "ctrl+g", tr("agent", "agente"))
+		} else {
+			hints = keyHints("esc", tr("cancels the turn", "cancela o turno"), "ctrl+g", tr("agent", "agente"), "ctrl+t", tr("thinking", "pensamentos"))
+		}
 	default:
-		hints = keyHints("enter", tr("send", "envia"), "alt+enter", tr("new line", "nova linha"), "ctrl+k", tr("commands", "comandos"), "ctrl+g", tr("agent", "agente"))
+		if m.contentWidth() < 64 {
+			hints = keyHints("enter", tr("send", "envia"), "ctrl+g", tr("agent", "agente"))
+		} else {
+			hints = keyHints("enter", tr("send", "envia"), "alt+enter", tr("new line", "nova linha"), "ctrl+k", tr("commands", "comandos"), "ctrl+g", tr("agent", "agente"))
+		}
 	}
-	return "  " + ansi.Truncate(hints, max(m.width-2, 0), "…")
+	return " " + ansi.Truncate(hints, max(m.contentWidth()-1, 1), "…")
 }
 
 func shortPath(p string) string {

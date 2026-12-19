@@ -102,6 +102,7 @@ func (m *Model) viewSessions(w, h int) string {
 	inner := panelWidth(w)
 	rowW := max(inner-2, 12)
 	s := &m.sessions
+	s.filter.Width = max(inner-4, 1)
 	head := headerLine("  "+styleTitle.Render(tr("Resume session", "Retomar sessão")), styleMuted.Render(trf("%d sessions", "%d sessões", len(s.all))), inner)
 	var rows []string
 	for _, i := range s.matches {
@@ -121,16 +122,32 @@ func (m *Model) viewSessions(w, h int) string {
 		metaW := ansi.StringWidth(metaRaw)
 		titleW := max(rowW-metaW-2, 6)
 		title = padRight(ansi.Truncate(title, titleW, "…"), titleW)
-		rows = append(rows, title+"  "+styleMuted.Render(metaRaw))
+		rows = append(rows, ansi.Truncate(title+"  "+styleMuted.Render(metaRaw), max(inner-2, 1), "…"))
 	}
 	if len(rows) == 0 {
 		rows = append(rows, styleMuted.Render(tr("No sessions found.", "Nenhuma sessão encontrada.")))
 	}
-	listH := min(max(len(rows), 3), max(h-6, 3))
+	showFilter := h >= 6
+	showHelp := h >= 7
+	reserved := 1 + 2
+	if showFilter {
+		reserved++
+	}
+	if showHelp {
+		reserved++
+	}
+	listH := min(max(len(rows), 1), max(h-reserved, 1))
 	body := renderList(rows, s.cursor, listH, len(s.matches) > 0)
-	help := "  " + ansi.Truncate(keyHints("enter", tr("resume", "retoma"), tr("arrows", "setas"), tr("navigate", "navegam"), "esc", tr("close", "fecha")), max(inner-2, 10), "…")
-	content := strings.Join([]string{head, "  " + s.filter.View(), body, "", help}, "\n")
-	return stylePanel.Width(inner + 4).Render(content)
+	help := "  " + ansi.Truncate(keyHints("enter", tr("resume", "retoma"), tr("arrows", "setas"), tr("navigate", "navegam"), "esc", tr("close", "fecha")), max(inner-2, 1), "…")
+	content := []string{head}
+	if showFilter {
+		content = append(content, "  "+s.filter.View())
+	}
+	content = append(content, body)
+	if showHelp {
+		content = append(content, help)
+	}
+	return stylePanel.Width(inner + 4).Render(strings.Join(content, "\n"))
 }
 
 func relTime(ts string) string {

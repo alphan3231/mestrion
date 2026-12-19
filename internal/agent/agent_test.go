@@ -182,6 +182,28 @@ func TestSaveAndLoadLastUsedPreservesConfig(t *testing.T) {
 	}
 }
 
+func TestSaveAndLoadThemePreservesConfig(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, filepath.FromSlash(configFile))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"last_agent":"codex","other":"preserve"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveTheme(home, "grove"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadTheme(home)
+	if err != nil || got != "grove" {
+		t.Fatalf("LoadTheme() = %q, %v", got, err)
+	}
+	lastAgent, err := LoadLastUsed(home)
+	if err != nil || lastAgent != "codex" {
+		t.Fatalf("LoadLastUsed() = %q, %v", lastAgent, err)
+	}
+}
+
 func TestNormalizeOpenCodeConfigOptions(t *testing.T) {
 	st := acp.SessionState{
 		SessionID: "ses_1",
