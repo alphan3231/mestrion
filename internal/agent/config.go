@@ -31,8 +31,35 @@ func LoadLastUsed(home string) (string, error) {
 	return config.LastAgent, nil
 }
 
+// LoadTheme reads the saved terminal theme ID from the user config.
+func LoadTheme(home string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(configFile)))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf(i18n.T("read theme config: %w", "ler configuração do tema: %w"), err)
+	}
+	var config struct {
+		Theme string `json:"theme"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		return "", fmt.Errorf(i18n.T("decode theme config: %w", "decodificar configuração do tema: %w"), err)
+	}
+	return config.Theme, nil
+}
+
 // SaveLastUsed atomically updates the last_agent key, preserving other settings.
-func SaveLastUsed(home, id string) (retErr error) {
+func SaveLastUsed(home, id string) error {
+	return saveConfigValue(home, "last_agent", id)
+}
+
+// SaveTheme atomically updates the theme key, preserving other settings.
+func SaveTheme(home, id string) error {
+	return saveConfigValue(home, "theme", id)
+}
+
+func saveConfigValue(home, key string, value any) (retErr error) {
 	path := filepath.Join(home, filepath.FromSlash(configFile))
 	settings := map[string]json.RawMessage{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -45,11 +72,11 @@ func SaveLastUsed(home, id string) (retErr error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf(i18n.T("read agent config: %w", "ler configuração do agente: %w"), err)
 	}
-	value, err := json.Marshal(id)
+	encoded, err := json.Marshal(value)
 	if err != nil {
-		return fmt.Errorf(i18n.T("encode last agent: %w", "codificar último agente: %w"), err)
+		return fmt.Errorf(i18n.T("encode user config value: %w", "codificar valor da configuração: %w"), err)
 	}
-	settings["last_agent"] = value
+	settings[key] = encoded
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return fmt.Errorf(i18n.T("encode agent config: %w", "codificar configuração do agente: %w"), err)

@@ -129,6 +129,8 @@ func (m *Model) body() string {
 		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewAgentPicker(min(m.width, 80)))
 	case overlayAgentConfirm:
 		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewAgentConfirm(min(m.width, 100), h))
+	case overlayThemes:
+		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.viewThemePicker(min(m.width, 100)))
 	}
 	if len(m.tr.entries) == 0 {
 		return lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.welcome())
@@ -138,9 +140,10 @@ func (m *Model) body() string {
 
 func (m *Model) welcome() string {
 	lines := []string{
-		styleAccent.Render("◍"),
+		styleAccent.Render("▌"),
 		styleTitle.Render("mestrion"),
-		styleMuted.Render(tr("Terminal interface for ", "Interface de terminal para ") + m.profile.Name),
+		styleMuted.Render(tr("Switch agents. Keep your work.", "Troque de agente. Mantenha seu trabalho.")),
+		styleFaint.Render(trf("Connected to %s", "Conectado a %s", m.profile.Name)),
 		"",
 	}
 	if m.sessionID == "" {
@@ -162,7 +165,9 @@ func (m *Model) welcome() string {
 }
 
 func (m *Model) header() string {
-	left := " " + styleAccent.Render("◍") + " " + styleTitle.Render("mestrion") + "  " + styleFaint.Render(m.profile.Name+" · "+shortPath(m.opts.Cwd))
+	left := " " + styleAccent.Render("▌") + " " + styleTitle.Render("mestrion") +
+		"   " + styleSecondary.Render("● "+m.profile.Name) +
+		"   " + styleFaint.Render(shortPath(m.opts.Cwd))
 	var line string
 	if m.title != "" {
 		right := styleMuted.Render(m.title)
@@ -175,7 +180,9 @@ func (m *Model) header() string {
 	} else {
 		line = ansi.Truncate(left, m.width, "…")
 	}
-	rule := styleRule.Render(strings.Repeat("─", max(m.width, 1)))
+	accentWidth := min(max(m.width, 1), 8)
+	rule := styleAccent.Render(strings.Repeat("━", accentWidth)) +
+		styleRule.Render(strings.Repeat("─", max(m.width-accentWidth, 0)))
 	return line + "\n" + rule
 }
 

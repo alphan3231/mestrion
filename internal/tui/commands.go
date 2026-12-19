@@ -36,6 +36,7 @@ func (m *Model) actions() []action {
 	acts := []action{
 		{"agent", tr("Switch agent", "Trocar agente"), "ctrl+g", func(m *Model) tea.Cmd { m.openAgentPicker(false); return nil }},
 		{"model", tr("Switch model", "Trocar modelo"), "ctrl+l", (*Model).openModelPicker},
+		{"theme", tr("Change theme", "Trocar tema"), "", func(m *Model) tea.Cmd { m.openThemePicker(); return nil }},
 		{"skills", tr("Attach skills", "Anexar skills"), "ctrl+s", func(m *Model) tea.Cmd { m.openPicker(); return nil }},
 		{tr("sessions", "sessoes"), tr("Resume session", "Retomar sessão"), "ctrl+r", (*Model).openSessions},
 		{tr("new", "novo"), tr("New session", "Nova sessão"), "ctrl+n", (*Model).resetSession},
@@ -60,12 +61,14 @@ func (m *Model) localCommands() []acp.Command {
 	}
 	out = append(out, acp.Command{Name: "modelo", Description: tr("Switch model", "Trocar modelo")})
 	out = append(out, acp.Command{Name: "agente", Description: tr("Switch agent", "Trocar agente")})
+	out = append(out, acp.Command{Name: "tema", Description: tr("Change theme", "Trocar tema")})
 	return out
 }
 
 func (m *Model) isLocal(name string) bool {
 	for _, a := range m.actions() {
-		if a.slash == name || (a.slash == "model" && name == "modelo") || (a.slash == "agent" && name == "agente") {
+		if a.slash == name || (a.slash == "model" && name == "modelo") ||
+			(a.slash == "agent" && name == "agente") || (a.slash == "theme" && name == "tema") {
 			return true
 		}
 	}

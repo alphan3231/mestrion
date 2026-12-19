@@ -8,9 +8,9 @@ import (
 // markdownStyle keeps agent output calm: one accent for code, links and
 // headings, bold and italics as plain emphasis, nothing else colored.
 func markdownStyle(dark bool) gansi.StyleConfig {
-	s, accent, surface := styles.LightStyleConfig, "#0E7C8B", "#E3E9EE"
+	s, accent, surface := styles.LightStyleConfig, currentTheme.palette.accent.Light, "#E3E9EE"
 	if dark {
-		s, accent, surface = styles.DarkStyleConfig, "#5CC8D7", "#222A33"
+		s, accent, surface = styles.DarkStyleConfig, currentTheme.palette.accent.Dark, "#222A33"
 	}
 	yes := true
 
