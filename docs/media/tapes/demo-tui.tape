@@ -1,7 +1,7 @@
 Output docs/media/demo-tui.gif
 Set FontSize 14
-Set Width 1200
-Set Height 720
+Set Width 900
+Set Height 520
 Set Theme "Catppuccin Mocha"
 Set LoopOffset 10%
 Set TypingSpeed 10ms
@@ -23,10 +23,9 @@ Sleep 2s
 Escape
 Shift+Tab
 Sleep 2s
-Ctrl+C
-Sleep 1s
-Ctrl+C
-Sleep 1s
-Type "echo Demo complete"
+Type "/theme"
 Enter
 Sleep 1s
+Down
+Enter
+Sleep 3s
