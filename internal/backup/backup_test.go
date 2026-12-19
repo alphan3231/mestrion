@@ -463,7 +463,27 @@ func TestEncryptedBackupRestoresWithPassphrase(t *testing.T) {
 func TestEncryptedBackupSupportsAgeRecipientKey(t *testing.T) {
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, ".claude/settings.json"), `{"model":"demo"}`)
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // Exercise backward compatibility with legacy recipients.
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "backup.age")
+	if _, err := Create(Options{
+		Home: home, Agents: []agent.Profile{agent.Claude()}, Output: archive,
+		Recipients: []age.Recipient{identity.Recipient()},
+	}); err != nil {
+		t.Fatalf("Create recipient-encrypted backup: %v", err)
+	}
+	dest := t.TempDir()
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest, Identities: []age.Identity{identity}}); err != nil {
+		t.Fatalf("Restore with age identity: %v", err)
+	}
+}
+
+func TestEncryptedBackupSupportsPostQuantumAgeRecipientKey(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), `{"model":"demo"}`)
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
