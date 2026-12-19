@@ -124,12 +124,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		ListSkills:      *listSkills,
 		Stdout:          stdout,
 		TUI: tui.Options{
-			ResumeID: *resume,
-			Pick:     *pick,
-			Continue: *cont,
-			Model:    model,
-			Mode:     *mode,
-			Preset:   preset,
+			ResumeID:       *resume,
+			Pick:           *pick,
+			Continue:       *cont,
+			Model:          model,
+			Mode:           *mode,
+			Preset:         preset,
+			CheckForUpdate: automaticUpdateCheck(),
 		},
 	})
 	if err != nil {
