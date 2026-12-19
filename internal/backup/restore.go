@@ -230,6 +230,9 @@ func Restore(opts RestoreOptions) (res RestoreResult, retErr error) {
 		if err != nil {
 			return res, err
 		}
+		if !filepath.IsLocal(filepath.FromSlash(rel)) {
+			return res, fmt.Errorf(i18n.T("restore: invalid path %q", "restore: caminho inválido %q"), hdr.Name)
+		}
 		dst := filepath.Join(home, filepath.FromSlash(rel))
 		if !withinDir(home, dst) {
 			return res, fmt.Errorf(i18n.T("restore: invalid path %q", "restore: caminho inválido %q"), hdr.Name)
@@ -405,6 +408,9 @@ func cleanArchiveName(name string) (string, error) {
 	}
 	rel := strings.TrimPrefix(name, payloadPrefix)
 	rel = strings.TrimSuffix(rel, "/")
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return "", fmt.Errorf(i18n.T("restore: invalid path %q", "restore: caminho inválido %q"), name)
+	}
 	rel = path.Clean(rel)
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") ||
 		strings.ContainsRune(rel, 0) || strings.Contains(rel, `\`) || hasWindowsVolumePrefix(rel) ||
