@@ -532,6 +532,57 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	}
 }
 
+func makeSymlinkArchive(t *testing.T, archive string, entries []struct {
+	name    string
+	typ     byte
+	link    string
+	content string
+}) {
+	t.Helper()
+	f, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Errorf("close archive: %v", err)
+		}
+	}()
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	manifest, err := json.Marshal(Manifest{Format: Format})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(manifest)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(manifest); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		header := &tar.Header{
+			Name:     entry.name,
+			Mode:     0o700,
+			Typeflag: entry.typ,
+			Linkname: entry.link,
+			Size:     int64(len(entry.content)),
+		}
+		if err := tw.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(entry.content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRestoreRejectsTraversal(t *testing.T) {
 	for _, name := range []string{
 		"files/../escape.txt",
@@ -548,9 +599,93 @@ func TestRestoreRejectsTraversal(t *testing.T) {
 	}
 }
 
+func TestRestoreRejectsSymlinkChainEscape(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "symlink-chain.tar.gz")
+	makeSymlinkArchive(t, archive, []struct {
+		name    string
+		typ     byte
+		link    string
+		content string
+	}{
+		{name: "files/dir", typ: tar.TypeDir},
+		{name: "files/escape", typ: tar.TypeSymlink, link: "dir/sub/.."},
+		{name: "files/dir/sub", typ: tar.TypeSymlink, link: ".."},
+	})
+
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: home, Force: true}); err == nil {
+		t.Fatal("expected symlink chain escape to be rejected")
+	}
+	if _, err := os.Lstat(filepath.Join(home, "escape")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unsafe symlink remains: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "dir", "sub")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unsafe symlink chain member remains: %v", err)
+	}
+}
+
+func TestRestoreRefusesSymlinkCreationThroughArchiveLink(t *testing.T) {
+	home := t.TempDir()
+	archive := filepath.Join(t.TempDir(), "symlink-parent.tar.gz")
+	makeSymlinkArchive(t, archive, []struct {
+		name    string
+		typ     byte
+		link    string
+		content string
+	}{
+		{name: "files/target", typ: tar.TypeDir},
+		{name: "files/redirect", typ: tar.TypeSymlink, link: "target"},
+		{name: "files/redirect/payload", typ: tar.TypeSymlink, link: "safe"},
+	})
+
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: home, Force: true}); err == nil {
+		t.Fatal("restore should reject symlink creation through an archive symlink")
+	}
+	if _, err := os.Lstat(filepath.Join(home, "target", "payload")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("restore created a symlink through an archive symlink parent: %v", err)
+	}
+}
+
+func TestRestoreRejectsSymlinkTargetThroughExistingLink(t *testing.T) {
+	home := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(home, "redirect")); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "symlink-target.tar.gz")
+	makeSymlinkArchive(t, archive, []struct {
+		name    string
+		typ     byte
+		link    string
+		content string
+	}{
+		{name: "files/escape", typ: tar.TypeSymlink, link: "redirect"},
+	})
+
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: home, Force: true}); err == nil {
+		t.Fatal("restore should reject a symlink target that resolves through an outside link")
+	}
+	if _, err := os.Lstat(filepath.Join(home, "escape")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("restore created a symlink through an existing outside link: %v", err)
+	}
+}
+
 func TestCleanArchiveNameRejectsNUL(t *testing.T) {
 	if _, err := cleanArchiveName("files/a\x00b"); err == nil {
 		t.Fatal("expected NUL path to be rejected")
+	}
+}
+
+func TestCleanArchiveNameRejectsPlatformSpecificPaths(t *testing.T) {
+	for _, name := range []string{"files/..\\outside", "files/C:/outside"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := cleanArchiveName(name); err == nil {
+				t.Fatalf("expected platform-specific path %q to be rejected", name)
+			}
+		})
 	}
 }
 
