@@ -99,7 +99,7 @@ func runBackup(args []string, stdout, stderr io.Writer) error {
 
 	var recipients []age.Recipient
 	if *recipient != "" {
-		parsed, err := age.ParseX25519Recipient(*recipient)
+		parsed, err := parseAgeRecipient(*recipient)
 		if err != nil {
 			return fmt.Errorf(i18n.T("invalid age recipient: %w", "destinatário age inválido: %w"), err)
 		}
@@ -225,6 +225,15 @@ func listBackup(file string, stdout io.Writer) error {
 		}
 	}
 	return nil
+}
+
+func parseAgeRecipient(value string) (age.Recipient, error) {
+	if strings.HasPrefix(value, "age1pq1") {
+		return age.ParseHybridRecipient(value)
+	}
+
+	// Preserve existing X25519 recipient keys used by earlier Mestrion versions.
+	return age.ParseX25519Recipient(value) //nolint:staticcheck // Required for legacy age key compatibility.
 }
 
 func runRestore(args []string, stdout, stderr io.Writer) error {

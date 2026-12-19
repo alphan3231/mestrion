@@ -54,9 +54,11 @@ Essas ferramentas são úteis e flexíveis. A diferença do Mestrion é aplicar 
 
 A TUI Bubble Tea oferece uma sessão ACP compartilhada, seleção de modelo e modo, skills, paleta de comandos, retomada de sessão, permissões e status de uso. Troque de agente durante a execução com `Ctrl+G` ou `/agent`; o agente ativo, modelo e modo permanecem visíveis. Uma nova sessão começa no agente escolhido; transferir contexto é opcional, vem desligado por padrão e mostra uma prévia antes do envio.
 
-![Demo da interface do Mestrion](docs/media/demo-tui.gif)
+![Demo da interface do Mestrion em um terminal médio](docs/media/demo-tui.gif)
 
-Screenshots e fontes das demos ficam em [`docs/media/`](docs/media/).
+![Demo da interface do Mestrion em um terminal compacto](docs/media/demo-tui-compact.gif)
+
+Fontes das demos e GIFs gerados ficam em [`docs/media/`](docs/media/).
 
 ## Guia rápido
 
@@ -104,7 +106,7 @@ mestrion completion powershell | Out-String | Invoke-Expression
 
 Os scripts de completion atendem `mestrion` e `msn`. A seleção do agente segue: `--agent`/`-a`, `MESTRION_AGENT`, último agente usado com sucesso em `~/.config/mestrion/config.json` e, por fim, primeiro agente instalado na ordem de preferência. Veja [como configurar](docs/keybindings.md#shell-completion).
 
-Execute `mestrion update` para consultar a última release no GitHub e receber instruções de instalação. A chamada de rede só ocorre quando solicitada; o comando não substitui automaticamente o binário em execução.
+A TUI verifica em segundo plano se há uma release mais nova no GitHub ao iniciar e avisa quando encontra uma. A verificação não envia conversas nem backups e nunca substitui o binário; execute `mestrion update` para receber instruções de instalação. Defina `MESTRION_NO_UPDATE=1` para desativar a verificação ao iniciar.
 
 ## Detalhes e segurança
 

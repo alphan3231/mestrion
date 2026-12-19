@@ -56,6 +56,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case agentStartedMsg:
 		return m, m.finishAgentSwitch(msg)
+	case updateCheckMsg:
+		if msg.err != nil {
+			m.tr.info(trf("Automatic update check failed: %v", "Falha ao verificar atualizações automaticamente: %v", msg.err))
+			m.refresh()
+		} else if msg.latest != "" {
+			m.flash(trf("Mestrion %s is available; run `mestrion update` for installer instructions.", "Mestrion %s está disponível; execute `mestrion update` para ver como instalar.", msg.latest))
+		}
+		return m, nil
 	case opErrMsg:
 		if msg.err != nil {
 			m.tr.error(msg.err.Error())

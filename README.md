@@ -54,9 +54,11 @@ Those tools are useful and flexible. Mestrion's difference is applying agent-awa
 
 The Bubble Tea TUI provides a shared ACP session, model and mode selection, skills, a command palette, session resume, permission prompts, and usage status. Switch agents at runtime with `Ctrl+G` or `/agent`; the active agent, model, and mode stay visible. A new session starts on the selected agent, and optional context transfer is off by default and previewed before sending.
 
-![Mestrion terminal UI demo](docs/media/demo-tui.gif)
+![Mestrion terminal UI demo at a medium terminal size](docs/media/demo-tui.gif)
 
-Screenshots and demo sources live in [`docs/media/`](docs/media/).
+![Mestrion terminal UI demo at a compact terminal size](docs/media/demo-tui-compact.gif)
+
+Demo sources and generated GIFs live in [`docs/media/`](docs/media/).
 
 ## Cheat sheet
 
@@ -104,7 +106,7 @@ mestrion completion powershell | Out-String | Invoke-Expression
 
 The completion scripts cover both `mestrion` and `msn`. Agent selection precedence is `--agent`/`-a`, `MESTRION_AGENT`, the last successfully used agent in `~/.config/mestrion/config.json`, then the first installed agent in preference order. See [completion setup](docs/keybindings.md#shell-completion).
 
-Run `mestrion update` to query GitHub for the latest release and get installer instructions. This network request happens only when explicitly invoked; the command does not replace the running binary automatically.
+The TUI checks GitHub for a newer release in the background at startup and shows an update notice when one is available. The check sends no conversation or backup data and never replaces the running binary; run `mestrion update` for installer instructions. Set `MESTRION_NO_UPDATE=1` to disable the startup check.
 
 ## Backup details and safety
 
