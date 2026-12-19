@@ -1,0 +1,31 @@
+name: Bug report
+description: Report a reproducible problem in Mestrion
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include commands and a minimal example; redact credentials and private session data.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Mestrion version
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Operating system and agent
+    validations:
+      required: true
