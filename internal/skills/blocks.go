@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/winstonajr/mestrion/internal/acp"
+	"github.com/winstonajr/mestrion/internal/i18n"
 )
 
 // Blocks embeds each skill's SKILL.md as a resource so the agent receives the
@@ -23,18 +24,38 @@ func Blocks(selected []Skill) ([]acp.ContentBlock, error) {
 			return nil, fmt.Errorf("skills: read %s: %w", s.Name, err)
 		}
 		blocks = append(blocks, acp.ResourceBlock("file://"+s.Path, "text/markdown", string(data)))
-		lines = append(lines, fmt.Sprintf("- %s (arquivos relativos ficam em %s)", s.Name, s.Dir()))
+		lines = append(lines, fmt.Sprintf("- %s (%s %s)", s.Name,
+			i18n.T("files are relative to", "arquivos relativos ficam em"), s.Dir()))
 	}
-	header := headerPrefix + strings.Join(lines, "\n")
+	header := headerPrefix() + strings.Join(lines, "\n")
 	return append([]acp.ContentBlock{acp.TextBlock(header)}, blocks...), nil
 }
 
-const headerPrefix = "Ative e siga as instruções das skills anexadas nesta tarefa:\n"
+func headerPrefix() string {
+	return i18n.T(
+		"Enable and follow the instructions of the skills attached to this task:\n",
+		"Ative e siga as instruções das skills anexadas nesta tarefa:\n",
+	)
+}
+
+// legacyHeaderPrefixes lists headers produced by older sessions so replay
+// still recognizes attached skills.
+var legacyHeaderPrefixes = []string{
+	"Enable and follow the instructions of the skills attached to this task:\n",
+	"Ative e siga as instruções das skills anexadas nesta tarefa:\n",
+}
 
 // ParseHeader recognizes the header produced by Blocks when a session is
 // replayed, returning the skill names it lists.
 func ParseHeader(text string) ([]string, bool) {
-	body, ok := strings.CutPrefix(text, headerPrefix)
+	var body string
+	ok := false
+	for _, prefix := range legacyHeaderPrefixes {
+		if b, found := strings.CutPrefix(text, prefix); found {
+			body, ok = b, true
+			break
+		}
+	}
 	if !ok {
 		return nil, false
 	}

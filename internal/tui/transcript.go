@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -219,13 +218,6 @@ func (t *transcript) render() string {
 	return strings.Join(parts, "\n\n")
 }
 
-func (t *transcript) wrap(s string, indent int) string {
-	w := max(t.width-indent, 10)
-	pad := strings.Repeat(" ", indent)
-	lines := strings.Split(wordwrap.String(s, w), "\n")
-	return pad + strings.Join(lines, "\n"+pad)
-}
-
 // prefixed wraps text under a gutter made of a first-line and continuation
 // prefix, keeping padding within the transcript width.
 func (t *transcript) prefixed(text, first, cont string, st lipgloss.Style) string {
@@ -340,16 +332,16 @@ func (t *transcript) renderThought(e *entry) string {
 	if !t.showThought {
 		n := strings.Count(txt, "\n") + 1
 		return styleSecondary.Render("✳") + " " +
-			styleMuted.Render("pensamento") + "  " +
-			styleFaint.Render(fmt.Sprintf("%d linhas · ctrl+t mostra", n))
+			styleMuted.Render(tr("thinking", "pensamento")) + "  " +
+			styleFaint.Render(trf("%d lines · ctrl+t shows", "%d linhas · ctrl+t mostra", n))
 	}
-	head := styleSecondary.Render("✳") + " " + styleMuted.Render("pensamento")
+	head := styleSecondary.Render("✳") + " " + styleMuted.Render(tr("thinking", "pensamento"))
 	body := t.prefixed(txt, styleSecondary.Render("│")+" ", styleSecondary.Render("│")+" ", styleThought)
 	return head + "\n" + body
 }
 
 func (t *transcript) renderPlan(e *entry) string {
-	lines := []string{styleSecondary.Render("◇") + " " + styleMuted.Render("plano")}
+	lines := []string{styleSecondary.Render("◇") + " " + styleMuted.Render(tr("plan", "plano"))}
 	for _, p := range e.plan {
 		icon, st := "○", styleMuted
 		pending := true
@@ -414,7 +406,7 @@ func (t *transcript) renderTool(e *entry) string {
 	out := strings.Split(raw, "\n")
 	extra := ""
 	if len(out) > limit {
-		extra = fmt.Sprintf("… +%d linhas", len(out)-limit)
+		extra = trf("… +%d lines", "… +%d linhas", len(out)-limit)
 		out = out[:limit]
 	}
 	bar := styleRule.Render("│") + " "

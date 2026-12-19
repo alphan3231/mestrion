@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -24,7 +23,7 @@ func newSessionState() sessionState {
 	f := textinput.New()
 	f.Prompt = "⌕ "
 	f.PromptStyle = styleAccent
-	f.Placeholder = "filtrar por título ou diretório"
+	f.Placeholder = tr("filter by title or directory", "filtrar por título ou diretório")
 	f.PlaceholderStyle = styleFaint
 	return sessionState{filter: f}
 }
@@ -66,6 +65,9 @@ func (s *sessionState) refilter() {
 func (m *Model) updateSessions(msg tea.KeyMsg) tea.Cmd {
 	s := &m.sessions
 	switch msg.String() {
+	case "ctrl+g":
+		m.openAgentPicker(true)
+		return nil
 	case "esc":
 		m.closeOverlay()
 		if m.sessionID == "" {
@@ -100,7 +102,7 @@ func (m *Model) viewSessions(w, h int) string {
 	inner := panelWidth(w)
 	rowW := max(inner-2, 12)
 	s := &m.sessions
-	head := headerLine("  "+styleTitle.Render("Retomar sessão"), styleMuted.Render(fmt.Sprintf("%d sessões", len(s.all))), inner)
+	head := headerLine("  "+styleTitle.Render(tr("Resume session", "Retomar sessão")), styleMuted.Render(trf("%d sessions", "%d sessões", len(s.all))), inner)
 	var rows []string
 	for _, i := range s.matches {
 		x := s.all[i]
@@ -122,11 +124,11 @@ func (m *Model) viewSessions(w, h int) string {
 		rows = append(rows, title+"  "+styleMuted.Render(metaRaw))
 	}
 	if len(rows) == 0 {
-		rows = append(rows, styleMuted.Render("Nenhuma sessão encontrada."))
+		rows = append(rows, styleMuted.Render(tr("No sessions found.", "Nenhuma sessão encontrada.")))
 	}
 	listH := min(max(len(rows), 3), max(h-6, 3))
 	body := renderList(rows, s.cursor, listH, len(s.matches) > 0)
-	help := "  " + ansi.Truncate(keyHints("enter", "retoma", "setas", "navegam", "esc", "fecha"), max(inner-2, 10), "…")
+	help := "  " + ansi.Truncate(keyHints("enter", tr("resume", "retoma"), tr("arrows", "setas"), tr("navigate", "navegam"), "esc", tr("close", "fecha")), max(inner-2, 10), "…")
 	content := strings.Join([]string{head, "  " + s.filter.View(), body, "", help}, "\n")
 	return stylePanel.Width(inner + 4).Render(content)
 }
@@ -139,17 +141,17 @@ func relTime(ts string) string {
 	d := time.Since(t)
 	switch {
 	case d < time.Minute:
-		return "agora"
+		return tr("just now", "agora")
 	case d < time.Hour:
-		return fmt.Sprintf("há %d min", int(d.Minutes()))
+		return trf("%d min ago", "há %d min", int(d.Minutes()))
 	case d < 24*time.Hour:
-		return fmt.Sprintf("há %d h", int(d.Hours()))
+		return trf("%d h ago", "há %d h", int(d.Hours()))
 	case d < 30*24*time.Hour:
 		days := int(d.Hours() / 24)
 		if days == 1 {
-			return "há 1 dia"
+			return tr("1 day ago", "há 1 dia")
 		}
-		return fmt.Sprintf("há %d dias", days)
+		return trf("%d days ago", "há %d dias", days)
 	}
 	return t.Local().Format("02/01/2006")
 }

@@ -69,7 +69,7 @@ func (m *Model) viewPermission(w int) string {
 	if title == "" {
 		title = req.ToolCall.ToolCallID
 	}
-	head := headerLine("  "+styleWarn.Bold(true).Render("Permissão necessária"), styleMuted.Render(req.ToolCall.Kind), inner)
+	head := headerLine("  "+styleWarn.Bold(true).Render(tr("Permission required", "Permissão necessária")), styleMuted.Render(req.ToolCall.Kind), inner)
 	lines := []string{head, "  " + ansi.Truncate(title, max(inner-2, 10), "…"), ""}
 	opts := req.Options
 	for i, o := range opts {
@@ -84,9 +84,9 @@ func (m *Model) viewPermission(w int) string {
 		line := fmt.Sprintf("%s %s %s", styleKey.Render(fmt.Sprintf("%d", i+1)), glyphStyle.Render(glyph), nameStyle.Render(o.Name))
 		lines = append(lines, "  "+line)
 	}
-	help := keyHints("1-9", "escolhe", "y", "permite uma vez", "n", "rejeita", "esc", "cancela")
+	help := keyHints("1-9", tr("choose", "escolhe"), "y", tr("allow once", "permite uma vez"), "n", tr("reject", "rejeita"), "esc", tr("cancel", "cancela"))
 	if n := len(m.perms) - 1; n > 0 {
-		help += "   " + styleFaint.Render(fmt.Sprintf("+%d na fila", n))
+		help += "   " + styleFaint.Render(trf("+%d queued", "+%d na fila", n))
 	}
 	lines = append(lines, "", "  "+ansi.Truncate(help, max(inner-2, 10), "…"))
 	return stylePanel.BorderForeground(colorSol).Width(inner + 4).Render(strings.Join(lines, "\n"))
