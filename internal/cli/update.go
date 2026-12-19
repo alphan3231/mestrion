@@ -195,7 +195,7 @@ func parseReleaseVersion(value string) (releaseVersion, bool) {
 			}
 			numeric := true
 			for _, r := range identifier {
-				if !((r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || r == '-') {
+				if !validPrereleaseRune(r) {
 					return releaseVersion{}, false
 				}
 				if r < '0' || r > '9' {
@@ -208,6 +208,10 @@ func parseReleaseVersion(value string) (releaseVersion, bool) {
 		}
 	}
 	return parsed, true
+}
+
+func validPrereleaseRune(r rune) bool {
+	return r == '-' || (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
 }
 
 func comparePrerelease(a, b []string) int {
