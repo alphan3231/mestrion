@@ -64,7 +64,11 @@ func (t *transcript) setWidth(w int) {
 		return
 	}
 	t.width = w
-	md, err := glamour.NewTermRenderer(glamour.WithStyles(markdownStyle(t.dark)), glamour.WithWordWrap(max(w-8, 20)))
+	t.restyle()
+}
+
+func (t *transcript) restyle() {
+	md, err := glamour.NewTermRenderer(glamour.WithStyles(markdownStyle(t.dark)), glamour.WithWordWrap(max(t.width-8, 20)))
 	if err == nil {
 		t.md = md
 	}

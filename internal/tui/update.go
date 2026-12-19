@@ -192,6 +192,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			cmd = m.updateAgentPicker(msg)
 		case overlayAgentConfirm:
 			cmd = m.updateAgentConfirm(msg)
+		case overlayThemes:
+			m.updateThemePicker(msg)
 		}
 		m.layout()
 		return m, cmd
