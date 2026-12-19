@@ -83,14 +83,12 @@ func (m *Model) updateThemeStyles() {
 	m.agents.filter.PlaceholderStyle = styleFaint
 }
 
-func (m *Model) viewThemePicker(w int) string {
+func (m *Model) viewThemePicker(w, h int) string {
 	inner := panelWidth(w)
 	rows := make([]string, 0, len(themeChoices))
 	for i, theme := range themeChoices {
-		marker := styleFaint.Render("○")
 		name := styleBold.Render(theme.name)
 		if i == m.themes.cursor {
-			marker = styleAccent.Render("❯")
 			name = styleSelected.Render(theme.name)
 		}
 		if theme.id == m.themeID {
@@ -99,12 +97,24 @@ func (m *Model) viewThemePicker(w int) string {
 		swatches := lipgloss.NewStyle().Foreground(theme.palette.accent).Render("●") +
 			lipgloss.NewStyle().Foreground(theme.palette.secondary).Render("●") +
 			lipgloss.NewStyle().Foreground(theme.palette.attention).Render("●")
-		row := marker + " " + swatches + " " + name + "  " + styleMuted.Render(theme.description())
-		rows = append(rows, ansi.Truncate(row, inner-2, "…"))
+		row := swatches + " " + name
+		if inner >= 60 {
+			row += "  " + styleMuted.Render(theme.description())
+		}
+		rows = append(rows, ansi.Truncate(row, max(inner-2, 1), "…"))
 	}
 	head := headerLine("  "+styleTitle.Render(tr("Choose a theme", "Escolha um tema")),
 		styleMuted.Render(tr("Colors adapt to your terminal", "As cores se adaptam ao terminal")), inner)
 	help := "  " + keyHints("enter", tr("apply", "aplicar"), "esc", tr("close", "fechar"))
-	content := strings.Join([]string{head, "", strings.Join(rows, "\n"), "", help}, "\n")
-	return stylePanel.Width(inner + 4).Render(content)
+	showHelp := h >= 6
+	reserved := 1 + 2
+	if showHelp {
+		reserved++
+	}
+	body := renderList(rows, m.themes.cursor, min(len(rows), max(h-reserved, 1)), true)
+	content := []string{head, body}
+	if showHelp {
+		content = append(content, help)
+	}
+	return stylePanel.Width(inner + 4).Render(strings.Join(content, "\n"))
 }

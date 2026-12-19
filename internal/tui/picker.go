@@ -213,13 +213,15 @@ func headerLine(left, right string, width int) string {
 
 func (m *Model) viewPicker(w, h int) string {
 	inner := panelWidth(w)
-	rowW := max(inner-2, 12)
+	rowW := max(inner-2, 6)
 	tabs := []string{"skills", "presets"}
 	active := int(m.pk.tab)
 	head := tabHeader(tabs, active)
 	count := trf("%d selected", "%d selecionadas", len(m.pending))
 	head = headerLine(head, styleMuted.Render(count), inner)
 
+	m.pk.filter.Width = max(inner-4, 1)
+	m.pk.name.Width = max(inner-4, 1)
 	filterLine := "  " + m.pk.filter.View()
 	help := keyHints("space", tr("mark", "marca"), "enter", tr("confirm", "confirma"), "tab", "presets", "ctrl+a", tr("save", "salva"), "ctrl+x", tr("clear", "limpa"), "esc", tr("close", "fecha"))
 	if m.pk.tab == tabPresets {
@@ -277,8 +279,27 @@ func (m *Model) viewPicker(w, h int) string {
 			rows = append(rows, styleMuted.Render(tr("No presets. Mark skills and press ctrl+a to save.", "Nenhum preset. Marque skills e use ctrl+a para salvar.")))
 		}
 	}
-	listH := min(max(len(rows), 3), max(h-6, 3))
+	for i := range rows {
+		rows[i] = ansi.Truncate(rows[i], max(inner-2, 1), "…")
+	}
+	showFilter := h >= 6
+	showHelp := h >= 7
+	reserved := 1 + 2
+	if showFilter {
+		reserved++
+	}
+	if showHelp {
+		reserved++
+	}
+	listH := min(max(len(rows), 1), max(h-reserved, 1))
 	body := renderList(rows, m.pk.cursor, listH, len(m.pk.matches) > 0)
-	content := strings.Join([]string{head, filterLine, body, "", help}, "\n")
-	return stylePanel.Width(inner + 4).Render(content)
+	content := []string{head}
+	if showFilter {
+		content = append(content, filterLine)
+	}
+	content = append(content, body)
+	if showHelp {
+		content = append(content, help)
+	}
+	return stylePanel.Width(inner + 4).Render(strings.Join(content, "\n"))
 }
