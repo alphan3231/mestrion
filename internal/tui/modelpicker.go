@@ -174,15 +174,18 @@ func (m *Model) updateModelPicker(msg tea.KeyMsg) tea.Cmd {
 func (m *Model) viewModelPicker(w, h int) string {
 	mp := &m.mp
 	inner := panelWidth(w)
-	visible := max((h-7)/2, 1)
-	start := 0
-	if mp.cursor >= visible {
-		start = mp.cursor - visible + 1
+	showSubtitle := h >= 5
+	showHelp := h >= 7
+	reserved := 1 + 2
+	if showSubtitle {
+		reserved++
 	}
-	end := min(start+visible, len(mp.fams))
-	var lines []string
-	for i := start; i < end; i++ {
-		f := mp.fams[i]
+	if showHelp {
+		reserved++
+	}
+	rowBudget := max(h-reserved, 1)
+	blocks := make([][]string, len(mp.fams))
+	for i, f := range mp.fams {
 		prefix := "  "
 		name := styleBold.Render(f.name)
 		if i == mp.cursor {
@@ -193,28 +196,54 @@ func (m *Model) viewModelPicker(w, h int) string {
 		used := f.levels[mp.level[i]].modelID == m.modelID
 		if used {
 			tag := styleOK.Render(tr("in use", "em uso"))
-			if gap := inner - lipgloss.Width(line) - lipgloss.Width(tag); gap >= 2 {
+			if gap := inner - lipgloss.Width(line) - lipgloss.Width(tag) - 2; gap >= 1 {
 				line += strings.Repeat(" ", gap) + tag
 			}
 		}
-		lines = append(lines, line)
-
-		if mp.flat {
-			continue
+		if !mp.flat && inner < 60 && f.levels[mp.level[i]].label != "" {
+			line += "  " + styleSelected.Render("["+f.levels[mp.level[i]].label+"]")
 		}
-		var lv []string
-		for j, l := range f.levels {
-			if l.label == "" {
-				continue
+		blocks[i] = []string{ansi.Truncate(line, max(inner-2, 1), "…")}
+		if !mp.flat && inner >= 60 {
+			var lv []string
+			for j, l := range f.levels {
+				if l.label == "" {
+					continue
+				}
+				if j == mp.level[i] {
+					lv = append(lv, styleSelected.Render("● "+l.label))
+				} else {
+					lv = append(lv, styleMuted.Render("○ "+l.label))
+				}
 			}
-			if j == mp.level[i] {
-				lv = append(lv, styleSelected.Render("● "+l.label))
-			} else {
-				lv = append(lv, styleMuted.Render("○ "+l.label))
-			}
+			blocks[i] = append(blocks[i], ansi.Truncate("    "+strings.Join(lv, "   "), max(inner-2, 1), "…"))
 		}
-		levels := "    " + strings.Join(lv, "   ")
-		lines = append(lines, ansi.Truncate(levels, inner, "…"))
+	}
+	start, end, usedRows := mp.cursor, mp.cursor+1, 0
+	if len(blocks) > 0 {
+		usedRows = min(len(blocks[mp.cursor]), rowBudget)
+		for i := mp.cursor - 1; i >= 0; i-- {
+			if usedRows+len(blocks[i]) > rowBudget {
+				break
+			}
+			start = i
+			usedRows += len(blocks[i])
+		}
+		for i := mp.cursor + 1; i < len(blocks); i++ {
+			if usedRows+len(blocks[i]) > rowBudget {
+				break
+			}
+			end = i + 1
+			usedRows += len(blocks[i])
+		}
+	}
+	var lines []string
+	for i := start; i < end; i++ {
+		block := blocks[i]
+		if len(block) > rowBudget {
+			block = block[:rowBudget]
+		}
+		lines = append(lines, block...)
 	}
 	if len(lines) == 0 {
 		lines = append(lines, styleMuted.Render(tr("No models available.", "Nenhum modelo disponível.")))
@@ -223,17 +252,18 @@ func (m *Model) viewModelPicker(w, h int) string {
 	if mp.flat {
 		helpKeys = []string{"↑ ↓", tr("model", "modelo"), "enter", tr("apply", "aplica"), "esc", tr("close", "fecha")}
 	}
-	help := ansi.Truncate(keyHints(helpKeys...), inner, "…")
+	help := ansi.Truncate(keyHints(helpKeys...), max(inner-4, 1), "…")
 	subtitle := tr("The reasoning level changes depth and response time.", "O nível de raciocínio muda a profundidade e o tempo de resposta.")
 	if mp.flat {
 		subtitle = tr("Choose the model used in this session.", "Escolha o modelo usado nesta sessão.")
 	}
-	content := []string{
-		"  " + styleTitle.Render(tr("Switch model", "Trocar modelo")),
-		"  " + ansi.Truncate(styleMuted.Render(subtitle), inner-2, "…"),
-		"",
+	content := []string{"  " + styleTitle.Render(tr("Switch model", "Trocar modelo"))}
+	if showSubtitle {
+		content = append(content, "  "+ansi.Truncate(styleMuted.Render(subtitle), max(inner-4, 1), "…"))
 	}
 	content = append(content, lines...)
-	content = append(content, "", "  "+help)
+	if showHelp {
+		content = append(content, "  "+help)
+	}
 	return stylePanel.Width(inner + 4).Render(strings.Join(content, "\n"))
 }
