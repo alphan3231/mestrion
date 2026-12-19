@@ -4,6 +4,11 @@ English | [Português](README.pt-BR.md)
 
 [![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go)](https://golang.org)
 [![Protocol: ACP](https://img.shields.io/badge/protocol-ACP-blue?style=flat-square)](https://agentclientprotocol.com)
+[![CI](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml/badge.svg)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
+[![Coverage check](https://img.shields.io/github/actions/workflow/status/winstonajr/mestrion/ci.yml?branch=develop&label=coverage%20check)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/winstonajr/mestrion)](https://github.com/winstonajr/mestrion/releases)
+[![Downloads](https://img.shields.io/github/downloads/winstonajr/mestrion/total)](https://github.com/winstonajr/mestrion/releases)
+[![Go Report Card](https://goreportcard.com/badge/github.com/winstonajr/mestrion)](https://goreportcard.com/report/github.com/winstonajr/mestrion)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 
 Terminal UI to drive the five most popular coding agents over the Agent Client Protocol (ACP) — Claude Code, OpenAI Codex, Gemini (Antigravity CLI), OpenCode, and GitHub Copilot — with one-command backup and restore of every agent's configuration, skills, MCP setup, and full session history for migrating between machines.
