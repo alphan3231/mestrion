@@ -5,7 +5,7 @@
 [![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go)](https://golang.org)
 [![Protocol: ACP](https://img.shields.io/badge/protocol-ACP-blue?style=flat-square)](https://agentclientprotocol.com)
 [![CI](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml/badge.svg)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
-[![Coverage check](https://img.shields.io/github/actions/workflow/status/winstonajr/mestrion/ci.yml?branch=develop&label=coverage%20check)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
+[![Coverage checks](https://img.shields.io/github/actions/workflow/status/winstonajr/mestrion/ci.yml?branch=develop&label=coverage%20checks)](https://github.com/winstonajr/mestrion/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/winstonajr/mestrion)](https://github.com/winstonajr/mestrion/releases)
 [![Downloads](https://img.shields.io/github/downloads/winstonajr/mestrion/total)](https://github.com/winstonajr/mestrion/releases)
 [![Go Report Card](https://goreportcard.com/badge/github.com/winstonajr/mestrion)](https://goreportcard.com/report/github.com/winstonajr/mestrion)
@@ -52,7 +52,7 @@ Those tools are useful and flexible. Mestrion's difference is applying agent-awa
 
 ### Terminal interface
 
-The Bubble Tea TUI provides a shared ACP session, live agent switching (`Ctrl+G`), model and mode selection, skills, a command palette, session resume, permission prompts, and usage status.
+The Bubble Tea TUI provides a shared ACP session, model and mode selection, skills, a command palette, session resume, permission prompts, and usage status. Switch agents at runtime with `Ctrl+G` or `/agent`; the active agent, model, and mode stay visible. A new session starts on the selected agent, and optional context transfer is off by default and previewed before sending.
 
 ![Mestrion terminal UI demo](docs/media/demo-tui.gif)
 
@@ -70,7 +70,7 @@ Screenshots and demo sources live in [`docs/media/`](docs/media/).
 | OpenCode | `msn oc` | `mestrion --agent opencode` |
 | Copilot | `msn cp` | `mestrion --agent copilot` |
 
-Common TUI keys: `Ctrl+G` switch agent, `Ctrl+R` resume a session, `Ctrl+N` new session, `Ctrl+K` command palette, `Ctrl+L` models, `Ctrl+S` skills, `Shift+Tab` cycle mode, `Esc` cancel/close. See the [complete keybinding reference](docs/keybindings.md).
+Common TUI keys: `Ctrl+R` resume a session, `Ctrl+N` new session, `Ctrl+K` command palette, `Ctrl+G` switch agent, `Ctrl+L` models, `Ctrl+S` skills, `Shift+Tab` cycle mode, `Esc` cancel/close. See the [complete keybinding reference](docs/keybindings.md).
 
 ## Language
 
@@ -102,13 +102,13 @@ mestrion completion fish           # save as ~/.config/fish/completions/mestrion
 mestrion completion powershell | Out-String | Invoke-Expression
 ```
 
-The completion scripts cover both `mestrion` and `msn`. See [completion setup](docs/keybindings.md#shell-completion).
+The completion scripts cover both `mestrion` and `msn`. Agent selection precedence is `--agent`/`-a`, `MESTRION_AGENT`, the last successfully used agent in `~/.config/mestrion/config.json`, then the first installed agent in preference order. See [completion setup](docs/keybindings.md#shell-completion).
 
 ## Backup details and safety
 
 See [backup and restore](docs/backup.md), [skills](docs/skills.md), [keybindings and completion](docs/keybindings.md), and [security and privacy](docs/security.md).
 
-**Security summary:** Mestrion writes archives locally with mode `0600`; authentication files are omitted unless `--include-auth` is requested. Mestrion does not upload archives or contact agent providers for backup/restore. Restore validates archive paths and symlink targets before writing. An optional context-transfer feature, if enabled in a future version, would send the user-reviewed summary to the selected agent provider; context transfer is not currently performed.
+**Security summary:** Mestrion writes archives locally with mode `0600`; authentication files are omitted unless `--include-auth` is requested. Mestrion does not upload archives or contact agent providers for backup/restore. Restore validates archive paths and symlink targets before writing. If you opt into context transfer during an agent switch, the exact previewed summary is sent to the newly selected agent provider and may contain sensitive details.
 
 ## Development
 

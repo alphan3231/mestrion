@@ -9,6 +9,7 @@
 | `Ctrl+R` | Open the session picker |
 | `Ctrl+N` | Start a new session |
 | `Ctrl+K` | Open the command palette |
+| `Ctrl+G` or `/agent` (`/agente` in Brazilian Portuguese) | Open the agent picker |
 | `Ctrl+L` or `/model` or `/modelo` | Open the model picker |
 | `Ctrl+S` | Open the skills picker |
 | `Shift+Tab` | Cycle the current agent's modes |
@@ -19,6 +20,8 @@
 | `Ctrl+D` | Quit |
 
 Permission prompt: `Y` or `Enter` allows once, `N` rejects, `1`–`9` chooses an option, and `Esc` cancels. Queued requests show `+N`.
+
+The agent picker marks the active profile and unavailable binaries. Switching starts a new session; if a turn or permission request is pending, Mestrion asks before cancelling it. Optional context transfer is disabled by default and shows the exact summary for review before it is sent to the selected provider.
 
 ## Shell completion
 
