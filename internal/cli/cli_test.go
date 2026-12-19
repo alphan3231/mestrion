@@ -109,7 +109,7 @@ func TestBackupAndRestoreWithAgeRecipient(t *testing.T) {
 	if err := os.WriteFile(config, []byte(`{"model":"demo"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // Exercise backward compatibility with legacy recipients.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,43 @@ func TestBackupAndRestoreWithAgeRecipient(t *testing.T) {
 	}
 	if output.Len() == 0 {
 		t.Fatalf("restore output = %q", output.String())
+	}
+}
+
+func TestBackupAndRestoreWithPostQuantumAgeRecipient(t *testing.T) {
+	home, destination := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	config := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(`{"model":"demo"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	identityFile := filepath.Join(t.TempDir(), "identity.txt")
+	if err := os.WriteFile(identityFile, []byte(identity.String()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "backup.age")
+	var output bytes.Buffer
+	if err := Run(context.Background(), []string{
+		"backup", "--agents=claude", "--recipient", identity.Recipient().String(), "-o", archive,
+	}, &output, &bytes.Buffer{}); err != nil {
+		t.Fatalf("encrypted backup command: %v", err)
+	}
+	output.Reset()
+	if err := Run(context.Background(), []string{
+		"restore", "--identity", identityFile, "--dest", destination, archive,
+	}, &output, &bytes.Buffer{}); err != nil {
+		t.Fatalf("encrypted restore command: %v", err)
+	}
+	restored, err := os.ReadFile(filepath.Join(destination, ".claude", "settings.json"))
+	if err != nil || string(restored) != `{"model":"demo"}` {
+		t.Fatalf("restored content = %q, %v", restored, err)
 	}
 }
 
