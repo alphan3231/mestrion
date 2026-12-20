@@ -2,12 +2,10 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,16 +13,15 @@ import (
 	"time"
 
 	"github.com/winstonajr/mestrion/internal/i18n"
+	"github.com/winstonajr/mestrion/internal/updater"
 	"github.com/winstonajr/mestrion/internal/version"
 )
 
-const latestReleaseAPI = "https://api.github.com/repos/winstonajr/mestrion/releases/latest"
-
-type githubRelease struct {
-	TagName string `json:"tag_name"`
+func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	return runUpdateWith(ctx, args, stdout, stderr, updateCurrentBinary)
 }
 
-func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+func runUpdateWith(ctx context.Context, args []string, stdout, stderr io.Writer, install func(context.Context) (string, error)) error {
 	name := filepath.Base(os.Args[0])
 	if name == "" || name == "." {
 		name = "mestrion"
@@ -34,8 +31,8 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	var usageErr error
 	fs.Usage = func() {
 		_, usageErr = fmt.Fprint(stderr, i18n.T("Usage: ", "Uso: "), name, i18n.T(
-			" update\nChecks the latest GitHub release and prints instructions for checksum-verifying installers.\n",
-			" update\nVerifica a última release do GitHub e mostra instruções para instaladores que conferem checksums.\n",
+			" update\nChecks for and installs the latest GitHub release.\n",
+			" update\nVerifica e instala a última release do GitHub.\n",
 		))
 	}
 	if err := fs.Parse(args); err != nil {
@@ -48,58 +45,46 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return fmt.Errorf(i18n.T("unexpected update argument: %q", "argumento inesperado para update: %q"), fs.Arg(0))
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	tag, err := fetchLatestRelease(ctx, http.DefaultClient, latestReleaseAPI)
+	tag, err := install(ctx)
 	if err != nil {
 		return err
 	}
-
-	latest := strings.TrimPrefix(tag, "v")
-	current := strings.TrimPrefix(version.Version, "v")
-	if latest == current {
+	if tag == "" {
 		return writeOutputLine(stdout, i18n.F("Mestrion %s is up to date.", "O Mestrion %s está atualizado.", version.Version))
 	}
 
-	if err := writeOutputLine(stdout, i18n.F("Latest release: %s (current version: %s).",
-		"Última release: %s (versão atual: %s).",
-		tag, version.Version)); err != nil {
-		return err
-	}
-	if err := writeOutputLine(stdout, "https://github.com/winstonajr/mestrion/releases/latest"); err != nil {
-		return err
-	}
-	return writeOutputLine(stdout, i18n.T(
-		"Install with install.sh on Linux/macOS/WSL or install.ps1 on Windows; both verify SHA-256 checksums.",
-		"Instale com install.sh no Linux/macOS/WSL ou install.ps1 no Windows; ambos verificam checksums SHA-256.",
+	return writeOutputLine(stdout, i18n.F(
+		"Mestrion %s was updated. Restart the app to use the new version.",
+		"O Mestrion %s foi atualizado. Reinicie o aplicativo para usar a nova versão.",
+		tag,
 	))
 }
 
-func fetchLatestRelease(ctx context.Context, client *http.Client, endpoint string) (tag string, retErr error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+func updateCurrentBinary(ctx context.Context) (string, error) {
+	if !isStableReleaseVersion(version.Version) {
+		return "", errors.New(i18n.T(
+			"this build cannot update itself; install an official stable release first",
+			"esta compilação não pode se atualizar; instale uma release estável oficial primeiro",
+		))
+	}
+	return installLatestRelease(ctx)
+}
+
+func installLatestRelease(ctx context.Context) (string, error) {
+	release, err := updater.Latest(ctx)
 	if err != nil {
-		return "", fmt.Errorf(i18n.T("create release request: %w", "criar solicitação da release: %w"), err)
+		return "", err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "mestrion-update-check")
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf(i18n.T("check latest release: %w", "verificar última release: %w"), err)
+	if !isStableReleaseVersion(release.TagName) {
+		return "", fmt.Errorf(i18n.T("GitHub returned an invalid release tag: %q", "o GitHub retornou uma tag de release inválida: %q"), release.TagName)
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("close release response: %w", "fechar resposta da release: %w"), err))
-		}
-	}()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf(i18n.T("GitHub release check returned HTTP %d", "a verificação da release no GitHub retornou HTTP %d"), resp.StatusCode)
+	if !isNewerRelease(release.TagName, version.Version) {
+		return "", nil
 	}
-	var release githubRelease
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&release); err != nil {
-		return "", fmt.Errorf(i18n.T("decode release response: %w", "interpretar resposta da release: %w"), err)
-	}
-	if strings.TrimSpace(release.TagName) == "" {
-		return "", errors.New(i18n.T("GitHub returned an empty release tag", "o GitHub retornou uma tag de release vazia"))
+	if err := updater.Install(ctx, release); err != nil {
+		return "", err
 	}
 	return release.TagName, nil
 }
@@ -108,7 +93,19 @@ func automaticUpdateCheck() func(context.Context) (string, error) {
 	if updateChecksDisabled() {
 		return nil
 	}
-	return checkForUpdate
+	return func(ctx context.Context) (string, error) {
+		if !isStableReleaseVersion(version.Version) {
+			return "", nil
+		}
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		return installLatestRelease(ctx)
+	}
+}
+
+func isStableReleaseVersion(value string) bool {
+	parsed, ok := parseReleaseVersion(value)
+	return ok && !parsed.hasPrerelease
 }
 
 func updateChecksDisabled() bool {
@@ -118,20 +115,6 @@ func updateChecksDisabled() bool {
 	default:
 		return false
 	}
-}
-
-func checkForUpdate(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	tag, err := fetchLatestRelease(ctx, http.DefaultClient, latestReleaseAPI)
-	if err != nil {
-		return "", err
-	}
-	if !isNewerRelease(tag, version.Version) {
-		return "", nil
-	}
-	return tag, nil
 }
 
 type releaseVersion struct {
