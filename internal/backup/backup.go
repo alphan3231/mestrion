@@ -6,6 +6,8 @@ package backup
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,11 +29,19 @@ import (
 const (
 	// ManifestName is the archive entry holding the backup metadata.
 	ManifestName = "mestrion-backup.json"
-	// Format identifies the archive layout version.
-	Format = "mestrion-backup/v1"
+	// Format identifies the current archive layout version.
+	Format = "mestrion-backup/v2"
+	// FormatV1 identifies archives created before per-file hashes were added.
+	FormatV1 = "mestrion-backup/v1"
 
 	payloadPrefix = "files/"
 )
+
+// FileHash records the SHA-256 digest of one archived regular file.
+type FileHash struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
 
 // Options configures a backup.
 type Options struct {
@@ -64,6 +74,7 @@ type Manifest struct {
 	Agents      []AgentSummary `json:"agents"`
 	Files       int            `json:"files"`
 	Bytes       int64          `json:"bytes"`
+	Hashes      []FileHash     `json:"hashes,omitempty"`
 }
 
 // Result reports a finished backup.
@@ -143,6 +154,11 @@ func Create(opts Options) (result Result, retErr error) {
 		manifest.Files += o.files
 		manifest.Bytes += o.bytes
 	}
+	hashes, err := hashPlan(items)
+	if err != nil {
+		return Result{}, err
+	}
+	manifest.Hashes = hashes
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return Result{}, fmt.Errorf(i18n.T("backup: manifest: %w", "backup: manifesto: %w"), err)
@@ -290,6 +306,33 @@ func Create(opts Options) (result Result, retErr error) {
 	return Result{Path: opts.Output, Size: st.Size(), Manifest: manifest, Warnings: warnings}, nil
 }
 
+func hashPlan(items []planItem) ([]FileHash, error) {
+	hashes := make([]FileHash, 0)
+	for _, it := range items {
+		if it.typ != tar.TypeReg {
+			continue
+		}
+		src, err := os.Open(it.src)
+		if err != nil {
+			return nil, fmt.Errorf(i18n.T("backup: hash %s: %w", "backup: calcular hash de %s: %w"), it.rel, err)
+		}
+		sum := sha256.New()
+		n, copyErr := io.CopyN(sum, src, it.size)
+		closeErr := src.Close()
+		if copyErr != nil {
+			return nil, errors.Join(
+				fmt.Errorf(i18n.T("backup: hash %s (%d/%d bytes): %w", "backup: calcular hash de %s (%d/%d bytes): %w"), it.rel, n, it.size, copyErr),
+				wrapBackupCloseError(it.rel, closeErr),
+			)
+		}
+		if closeErr != nil {
+			return nil, fmt.Errorf(i18n.T("backup: close %s: %w", "backup: fechar %s: %w"), it.rel, closeErr)
+		}
+		hashes = append(hashes, FileHash{Path: it.rel, SHA256: hex.EncodeToString(sum.Sum(nil))})
+	}
+	return hashes, nil
+}
+
 func wrapBackupCloseError(path string, err error) error {
 	if err == nil {
 		return nil
@@ -374,7 +417,7 @@ func buildPlan(home string, opts Options, tmpDir string) ([]*owner, []planItem, 
 					relEntrySlash = ""
 				}
 
-				if skipTransient(d.Name()) || hasPrefix(relEntrySlash, skips) || skipCompanion[relSlash] {
+				if skipTransient(d.Name()) || (entry.SQLite && isSQLiteCompanion(d.Name())) || hasPrefix(relEntrySlash, skips) || skipCompanion[relSlash] {
 					if d.IsDir() {
 						return fs.SkipDir
 					}
@@ -471,6 +514,16 @@ func isSQLiteFile(name string) bool {
 	return false
 }
 
+func isSQLiteCompanion(name string) bool {
+	lower := strings.ToLower(name)
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if strings.HasSuffix(lower, suffix) {
+			return isSQLiteFile(strings.TrimSuffix(lower, suffix))
+		}
+	}
+	return false
+}
+
 func skipTransient(name string) bool {
 	return name == ".DS_Store" || strings.HasSuffix(name, ".lock") || strings.HasPrefix(name, "inuse.")
 }
@@ -490,7 +543,7 @@ func normalizeLink(home, absLink string) (link string, ok bool, warning string) 
 		return "", false, i18n.F("%s: read symlink: %v", "%s: ler symlink: %v", absLink, err)
 	}
 	absTarget := target
-	if !filepath.IsAbs(absTarget) {
+	if !rootedLinkTarget(target) {
 		absTarget = filepath.Join(filepath.Dir(absLink), target)
 	}
 	absTarget = filepath.Clean(absTarget)
@@ -504,6 +557,16 @@ func normalizeLink(home, absLink string) (link string, ok bool, warning string) 
 		return "", false, i18n.F("%s: symlink: %v", "%s: symlink: %v", absLink, err)
 	}
 	return filepath.ToSlash(relTarget), true, ""
+}
+
+func rootedLinkTarget(target string) bool {
+	if target == "" {
+		return false
+	}
+	if os.IsPathSeparator(target[0]) || filepath.IsAbs(target) {
+		return true
+	}
+	return os.PathSeparator == '\\' && hasWindowsVolumePrefix(target)
 }
 
 func snapshotSQLite(sqliteBin, src, tmpDir string, scrubAuth bool) (string, int64, error) {

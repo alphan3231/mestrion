@@ -22,6 +22,12 @@ type Profile struct {
 	Args   []string
 	Custom bool
 
+	// InstallCommand is the shell command that installs the agent CLI or
+	// ACP adapter when Bin is missing from PATH.
+	InstallCommand string
+	// DocsURL is the official setup documentation for the agent or adapter.
+	DocsURL string
+
 	// LoginHint is shown when the agent asks for authentication.
 	LoginHint string
 
@@ -50,6 +56,9 @@ type Profile struct {
 	// AuthPaths lists home-relative files with tokens or credentials. They
 	// are skipped unless the backup explicitly includes authentication.
 	AuthPaths []string
+	// MCPConfigPaths lists home-relative MCP configuration files checked
+	// by doctor without modifying them.
+	MCPConfigPaths []string
 }
 
 // BackupEntry is one file or directory to archive, relative to the user's

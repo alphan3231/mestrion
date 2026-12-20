@@ -19,6 +19,24 @@ make lint
 
 `make check` is required. `make lint` also runs `golangci-lint` when it is installed.
 
+## Cross-platform CI
+
+Pull requests to `develop` and `main` run the required fast Linux checks (formatting, vet, race tests with coverage, lint, vulnerability scan, backup compatibility, and the Windows installer smoke test). A separate `Test (<os>)` matrix also runs `gofmt`, `go vet`, and the full `go test ./...` suite on `ubuntu-latest`, `macos-latest`, and `windows-latest`; `-race` runs on Linux and macOS, while Windows runs without the race detector.
+
+Tests that need a feature unavailable on a platform call `t.Skip` with the reason (for example, the `install.sh` integration test is Linux-only, some updater fixtures require a Unix shell, and symlink tests skip when the runner cannot create symlinks). To reproduce a matrix failure, run the same command on the named operating system or inspect the failing step, which includes the package and test name. Keep platform-specific paths using `t.TempDir()` and `filepath` so the suite stays portable. `.gitattributes` checks out text files with LF endings on every platform so `gofmt` does not report CRLF differences on Windows.
+
+## Architecture
+
+Read the [architecture overview](docs/architecture.md) for package responsibilities and data flows, and the [architecture decision records](docs/adr/README.md) for the reasoning behind the archive format, credential exclusion, ACP abstraction, updater trust model, and configuration precedence.
+
+Run a bounded backup fuzz session with one target at a time:
+
+```bash
+go test ./internal/backup -run='^$' -fuzz='^FuzzScanArchive$' -fuzztime=30s
+```
+
+See [fuzz testing and crash triage](docs/security.md#fuzz-testing-and-crash-triage) for the target list and failure workflow.
+
 ## Adding an agent
 
 1. Add a profile constructor in `internal/agent/` with its launch command, ACP arguments, skill roots, backup entries, and authentication paths.
@@ -35,3 +53,5 @@ The current translation helpers live in `internal/i18n`. Add translations consis
 ## Pull requests
 
 Describe the user-visible change, note compatibility impact, link related issues, and include the exact checks you ran. Add tests for new behavior and update user documentation.
+
+Pull requests and issues are labeled automatically by changed area and Conventional Commit type; see [SUPPORT.md](SUPPORT.md), [GOVERNANCE.md](GOVERNANCE.md), and [docs/good-first-issues.md](docs/good-first-issues.md).

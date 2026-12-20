@@ -2,6 +2,8 @@
 
 Each GitHub release contains six platform archives and a SHA-256 checksum file. The `install.sh` and `install.ps1` scripts stay in the repository and are used from `main`; they are not duplicated as release assets.
 
+Before publishing, release CI validates the six platform archives and their SHA-256 checksums, then runs `--version` on the archive matching the runner. CI also exercises the shell installer with local fixtures and the PowerShell installer on a Windows runner, including checksum rejection, update protection, and preserving an existing `msn` command.
+
 The repository also includes package-manager templates for Homebrew (`packaging/homebrew/mestrion.rb`), Scoop (`packaging/scoop/mestrion.json`), and Arch Linux (`packaging/aur/PKGBUILD`). To render versioned manifests from release files, download the archives and checksum file into `dist/`, then run:
 
 ```sh
@@ -23,5 +25,7 @@ Or select a version and destination:
 ```
 
 The script verifies the release SHA-256 before extraction, refuses to replace an existing `mestrion.exe` unless `-Force` is supplied, adds the install directory to the current user's PATH, and skips the `msn.exe` alias if a command with that name already exists.
+
+Self-update is disabled when Mestrion detects a Homebrew, Scoop, winget, system package-manager, source-build, or Go-install location. `mestrion update` reports the command to update that installation instead of overwriting the managed binary.
 
 The Homebrew formula is ready to copy into a `homebrew-tap` repository. Publishing that tap and adding it to the formula's installation instructions require maintainer setup outside this repository.

@@ -1,6 +1,6 @@
 # Backup and restore
 
-Mestrion archives state for Claude Code, Codex, Gemini/Antigravity, OpenCode, and GitHub Copilot. Archives are gzip-compressed tar files with a `mestrion-backup/v1` manifest.
+Mestrion archives state for Claude Code, Codex, Gemini/Antigravity, OpenCode, and GitHub Copilot. Archives are gzip-compressed tar files with a `mestrion-backup/v2` manifest. The v2 manifest records a SHA-256 hash for every regular file, in addition to file counts and byte totals.
 
 ```bash
 msn bk
@@ -12,9 +12,12 @@ mestrion backup --recipient age1...
 msn rs old-machine.tar.gz
 mestrion restore old-machine.tar.gz.age
 mestrion restore --identity key.txt old-machine.tar.gz.age
+mestrion restore --agents claude,codex old-machine.tar.gz
 mestrion restore --dest /mnt/new-home --dry-run old-machine.tar.gz
 mestrion restore --dest /mnt/new-home --force old-machine.tar.gz
 mestrion backup --list old-machine.tar.gz
+mestrion verify old-machine.tar.gz
+mestrion verify --identity key.txt old-machine.tar.gz.age
 ```
 
 `bk` and `rs` are aliases for `backup` and `restore`.
@@ -23,7 +26,7 @@ Backup options: `-o <file>` chooses the archive, `-agents <list>` selects comma-
 
 `--encrypt` uses an age passphrase prompted twice without echo; `--recipient` encrypts to an age public recipient and implies encryption. Restore detects age archives and prompts for the passphrase, or accepts an age identity file with `--identity`. Protect the passphrase or identity separately from the archive. `--include-auth` emits a warning; encryption is strongly recommended when authentication data is included.
 
-Restore options: `--dest <dir>` selects the destination home, `--identity <file>` supplies an age identity, `--force` permits replacing existing paths, and `--dry-run` reports what would be restored without writing. `backup --list <file>` inspects the manifest and entries without extracting.
+Restore options: `--agents <list>` selects comma-separated agents (default `all`), `--dest <dir>` selects the destination home, `--identity <file>` supplies an age identity, `--force` permits replacing existing paths, and `--dry-run` reports what would be restored without writing. Shared skills are included with a selective restore. `backup --list <file>` inspects the manifest and entries without extracting. `verify <file>` checks archive structure, per-file SHA-256 hashes, and manifest totals without writing; it reports `OK` with file, symlink, directory, and byte totals, or fails with the affected path and a corruption error. Encrypted archives can be verified with `--identity` or the passphrase prompt. Restore also verifies v2 hashes before writing and aborts on a checksum mismatch.
 
 Interactive terminals show a live progress bar. Final output reports file counts and byte totals by agent, plus warnings or restore conflicts.
 
@@ -33,12 +36,22 @@ Paths below are relative to the user's home directory.
 
 | Agent | Included | Excluded or conditional |
 |---|---|---|
-| Claude Code | `~/.claude` settings, skills, agents/commands, plugins, projects, transcripts and history; `~/.claude.json` global config, MCP servers and project state | Debug logs, caches, downloads, backups, shell snapshots and session environment; `.credentials.json` only with `--include-auth`; macOS Keychain credentials are not archived |
-| Codex | `~/.codex` config, skills, sessions/index, memories, rules, SQLite state/history and plugins | Cache, logs, temporary files, locks/sockets and `vendor_imports`; `auth.json` only with `--include-auth` |
-| Gemini | `~/.gemini/config`, `antigravity-cli` (except `bin`, `log`, `cache`), `antigravity-acp`, settings, project list and history | `oauth_creds.json`, `google_accounts.json` and `acp_token.json` only with `--include-auth` |
-| OpenCode | `~/.config/opencode` and `~/.local/share/opencode`, including `opencode.db` and tool output | Logs, shell, snapshots and repos; `auth.json` only with `--include-auth` |
-| Copilot | `~/.copilot` configuration, MCP settings, session histories and skills | Logs and lock files |
+| [Claude Code](agents/claude.md) | `~/.claude` settings, skills, agents/commands, plugins, projects, transcripts and history; `~/.claude.json` global config, MCP servers and project state | Debug logs, caches, downloads, backups, shell snapshots and session environment; `.credentials.json` only with `--include-auth`; macOS Keychain credentials are not archived |
+| [Codex](agents/codex.md) | `~/.codex` config, skills, sessions/index, memories, rules, SQLite state/history and plugins | Cache, logs, temporary files, locks/sockets and `vendor_imports`; `auth.json` only with `--include-auth` |
+| [Gemini](agents/gemini.md) | `~/.gemini/config`, `antigravity-cli` (except `bin`, `log`, `cache`), `antigravity-acp`, settings, project list and history | `oauth_creds.json`, `google_accounts.json` and `acp_token.json` only with `--include-auth` |
+| [OpenCode](agents/opencode.md) | `~/.config/opencode` and `~/.local/share/opencode`, including `opencode.db` and tool output | Logs, shell, snapshots and repos; `auth.json` only with `--include-auth` |
+| [Copilot](agents/copilot.md) | `~/.copilot` configuration, MCP settings, session histories and skills | Logs and lock files |
 | Shared | `~/.agents/skills` and relative symlinks inside archived trees | Symlinks pointing outside the home directory are skipped with a warning |
+
+For setup commands and failure recovery, see [per-agent setup](agents/) and [troubleshooting](troubleshooting.md).
+
+## Backup format compatibility
+
+Mestrion writes `mestrion-backup/v2` archives by default and continues to inspect, verify, and restore archives using the `mestrion-backup/v1` format, including the archive produced by the v0.6.1 release kept in `internal/backup/testdata/` from synthetic Claude settings and skill files. Host-specific metadata was removed from the fixture. The `mestrion_version` manifest field is informational; restore compatibility is determined by the format identifier, not the version of Mestrion that created the archive. Archives with unknown format identifiers are rejected.
+
+The v2 format adds a `hashes` array to the manifest with the home-relative path and hex-encoded SHA-256 digest of each regular file. Symlinks and directories are not hashed. Restore and `mestrion verify` reject v2 archives with missing, malformed, duplicate, or mismatched hashes, and `verify` also checks manifest file, byte, and per-agent totals. The v1 format remains readable without hashes.
+
+Platform CI exercises legacy inspection and restore, conflict handling, path validation, and symlink protection on Linux, macOS, and Windows. The pre-existing-symlink test is skipped when the runner cannot create symlinks. Any future incompatible archive layout must use a new format identifier while retaining v1 and v2 support.
 
 ## SQLite, credentials, and permissions
 

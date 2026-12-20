@@ -80,6 +80,45 @@ func TestNormalizeCommandArgs(t *testing.T) {
 	}
 }
 
+func TestResolveRestoreSelection(t *testing.T) {
+	tests := []struct {
+		name          string
+		value         string
+		agentIDs      []string
+		includeShared bool
+		wantErr       bool
+	}{
+		{name: "default all", value: "all", agentIDs: []string{}, includeShared: false},
+		{name: "all localized", value: "todos", agentIDs: []string{}, includeShared: false},
+		{name: "selected agents", value: "claude,codex", agentIDs: []string{"claude", "codex"}, includeShared: true},
+		{name: "deduplicated aliases", value: "claude,cc", agentIDs: []string{"claude"}, includeShared: true},
+		{name: "unknown agent", value: "unknown", wantErr: true},
+		{name: "all mixed with agent", value: "all,claude", wantErr: true},
+		{name: "empty selection", value: " , ", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			profiles, includeShared, err := resolveRestoreSelection(tt.value)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("resolveRestoreSelection(%q) error = %v, wantErr %v", tt.value, err, tt.wantErr)
+			}
+			if err != nil {
+				return
+			}
+			if includeShared != tt.includeShared {
+				t.Fatalf("includeShared = %t, want %t", includeShared, tt.includeShared)
+			}
+			gotIDs := make([]string, len(profiles))
+			for i, profile := range profiles {
+				gotIDs[i] = profile.ID
+			}
+			if !reflect.DeepEqual(gotIDs, tt.agentIDs) {
+				t.Fatalf("selected agent IDs = %v, want %v", gotIDs, tt.agentIDs)
+			}
+		})
+	}
+}
+
 func TestShortFlagsAndAgentShortcutParse(t *testing.T) {
 	var out bytes.Buffer
 	if err := Run(context.Background(), []string{"cx", "-a", "codex", "-m", "sample", "-p", "backend", "--version"}, &out, &bytes.Buffer{}); err != nil {
@@ -102,11 +141,19 @@ func TestCommandNameUsesInvokedBinary(t *testing.T) {
 func TestBackupAndRestoreWithAgeRecipient(t *testing.T) {
 	home, destination := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	config := filepath.Join(home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(config, []byte(`{"model":"demo"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	codexConfig := filepath.Join(home, ".codex", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(codexConfig), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(codexConfig, []byte("model = \"other\""), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // Exercise backward compatibility with legacy recipients.
@@ -120,13 +167,13 @@ func TestBackupAndRestoreWithAgeRecipient(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "backup.age")
 	var output bytes.Buffer
 	if err := Run(context.Background(), []string{
-		"backup", "--agents=claude", "--recipient", identity.Recipient().String(), "-o", archive,
+		"backup", "--agents=claude,codex", "--recipient", identity.Recipient().String(), "-o", archive,
 	}, &output, &bytes.Buffer{}); err != nil {
 		t.Fatalf("encrypted backup command: %v", err)
 	}
 	output.Reset()
 	if err := Run(context.Background(), []string{
-		"restore", "--identity", identityFile, "--dest", destination, archive,
+		"restore", "--agents=claude", "--identity", identityFile, "--dest", destination, archive,
 	}, &output, &bytes.Buffer{}); err != nil {
 		t.Fatalf("encrypted restore command: %v", err)
 	}
@@ -134,14 +181,64 @@ func TestBackupAndRestoreWithAgeRecipient(t *testing.T) {
 	if err != nil || string(restored) != `{"model":"demo"}` {
 		t.Fatalf("restored content = %q, %v", restored, err)
 	}
+	if _, err := os.Stat(filepath.Join(destination, ".codex", "config.toml")); !os.IsNotExist(err) {
+		t.Fatalf("unselected agent was restored from encrypted archive: %v", err)
+	}
 	if output.Len() == 0 {
 		t.Fatalf("restore output = %q", output.String())
+	}
+	if !strings.Contains(output.String(), "claude") || strings.Contains(output.String(), "codex") {
+		t.Fatalf("selective restore output includes unexpected agents: %q", output.String())
+	}
+	output.Reset()
+	if err := Run(context.Background(), []string{"verify", "--identity", identityFile, archive}, &output, &bytes.Buffer{}); err != nil {
+		t.Fatalf("verify encrypted archive: %v", err)
+	}
+	if !strings.Contains(output.String(), "OK") {
+		t.Fatalf("verify output = %q", output.String())
+	}
+}
+
+func TestVerifyCommandReportsOKAndCorruption(t *testing.T) {
+	t.Setenv("MESTRION_LANG", "en")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	config := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(`{"model":"demo"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	if err := Run(context.Background(), []string{"backup", "--agents=claude", "-o", archive}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("backup command: %v", err)
+	}
+	var output bytes.Buffer
+	if err := Run(context.Background(), []string{"verify", archive}, &output, &bytes.Buffer{}); err != nil {
+		t.Fatalf("verify command: %v", err)
+	}
+	if !strings.Contains(output.String(), "OK") || !strings.Contains(output.String(), ".tar.gz") {
+		t.Fatalf("verify output = %q", output.String())
+	}
+	data, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, data[:len(data)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = Run(context.Background(), []string{"verify", archive}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "corrupt") || !strings.Contains(err.Error(), archive) {
+		t.Fatalf("corrupt verify error = %v", err)
 	}
 }
 
 func TestBackupAndRestoreWithPostQuantumAgeRecipient(t *testing.T) {
 	home, destination := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	config := filepath.Join(home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
 		t.Fatal(err)
@@ -180,7 +277,9 @@ func TestEncryptFlagExplainsTerminalRequirement(t *testing.T) {
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		t.Skip("interactive terminal cannot be safely prompted in a unit test")
 	}
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	err := Run(context.Background(), []string{"backup", "--encrypt", "-o", filepath.Join(t.TempDir(), "backup.age")}, &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "terminal") {
 		t.Fatalf("non-interactive --encrypt error = %v", err)
@@ -215,6 +314,7 @@ func TestBackupListPrintsManifestAndEntries(t *testing.T) {
 func TestBackupWarnsWhenIncludingAuth(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("MESTRION_LANG", "en")
 	var stdout, stderr bytes.Buffer
 	archive := filepath.Join(home, "auth-backup.tar.gz")
@@ -229,6 +329,7 @@ func TestBackupWarnsWhenIncludingAuth(t *testing.T) {
 func TestBackupUsesCustomProfileDeclaredPaths(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("MESTRION_LANG", "en")
 	for path, content := range map[string]string{
 		".local-agent/config.json": "config",

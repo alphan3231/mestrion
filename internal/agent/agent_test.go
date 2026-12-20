@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/winstonajr/mestrion/internal/acp"
@@ -16,6 +17,60 @@ func TestAllOrdersMostToLeastUsed(t *testing.T) {
 	want := []string{"claude", "codex", "gemini", "opencode", "copilot"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Names() = %v, want %v", got, want)
+	}
+}
+
+func TestProfilesExposeSetupMetadata(t *testing.T) {
+	for _, profile := range All() {
+		if strings.TrimSpace(profile.InstallCommand) == "" {
+			t.Errorf("%s has no install command", profile.ID)
+		}
+		if strings.TrimSpace(profile.DocsURL) == "" {
+			t.Errorf("%s has no docs URL", profile.ID)
+		}
+	}
+}
+
+func TestAgentDocumentationCoversEveryProfile(t *testing.T) {
+	root := filepath.Join("..", "..")
+	read := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		return string(data)
+	}
+	backupDocs := read("docs/backup.md")
+	troubleshooting := read("docs/troubleshooting.md")
+	if !strings.Contains(troubleshooting, "## Missing ACP adapter") {
+		t.Fatal("troubleshooting guide does not cover missing adapters")
+	}
+	for _, readmePath := range []string{"README.md", "README.pt-BR.md"} {
+		readme := read(readmePath)
+		for _, want := range []string{
+			"docs/troubleshooting.md",
+			"go install github.com/winstonajr/mestrion/cmd/mestrion@latest",
+		} {
+			if !strings.Contains(readme, want) {
+				t.Errorf("%s is missing %q", readmePath, want)
+			}
+		}
+	}
+	for _, profile := range All() {
+		docPath := "docs/agents/" + profile.ID + ".md"
+		doc := read(docPath)
+		if !strings.Contains(doc, profile.InstallCommand) {
+			t.Errorf("%s does not document install command %q", docPath, profile.InstallCommand)
+		}
+		for _, readmePath := range []string{"README.md", "README.pt-BR.md"} {
+			if !strings.Contains(read(readmePath), docPath) {
+				t.Errorf("%s does not link %s", readmePath, docPath)
+			}
+		}
+		if !strings.Contains(backupDocs, "agents/"+profile.ID+".md") {
+			t.Errorf("docs/backup.md does not link %s", docPath)
+		}
 	}
 }
 

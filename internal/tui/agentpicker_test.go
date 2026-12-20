@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -228,7 +229,11 @@ func startTUIFakeClient(t *testing.T) *acp.Client {
 func makeAgentAvailable(t *testing.T, profile agent.Profile) {
 	t.Helper()
 	path := t.TempDir()
-	if err := os.WriteFile(filepath.Join(path, profile.Bin), []byte(""), 0o755); err != nil {
+	name := profile.Bin
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(path, name), []byte(""), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", path)

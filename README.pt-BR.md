@@ -29,6 +29,22 @@ msn rs mestrion-backup-AAAAMMDD-HHMMSS.tar.gz
 
 Os comandos curtos são aliases: `msn bk` equivale a `mestrion backup` e `msn rs` a `mestrion restore`. O instalador verifica o SHA-256 e não cria o symlink `msn` se esse comando já existir no `PATH`.
 
+## Configuração
+
+O Mestrion controla os agentes pelos adaptadores ACP. Instale os requisitos dos agentes que você usa:
+
+- **Claude Code**: `npm install -g @agentclientprotocol/claude-agent-acp`, depois `claude-agent-acp --cli auth login`
+- **Codex**: `npm install -g @agentclientprotocol/codex-acp`, depois `codex login`
+- **Gemini (Antigravity CLI)**: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, depois `agy login`
+- **OpenCode**: `curl -fsSL https://opencode.ai/v2/install | bash`, depois `opencode auth login`
+- **GitHub Copilot**: `curl -fsSL https://gh.io/copilot-install | bash`, depois `copilot login`
+
+Execute `mestrion doctor` para ver quais adaptadores estão instalados e o que falta. `mestrion setup` (ou `mestrion doctor --fix`) oferece executar os comandos de instalação que faltam após confirmação; use `--yes` para confirmar sem perguntar. Opcional: instale o CLI `sqlite3` para snapshots online consistentes dos bancos do OpenCode e do Codex durante o backup.
+
+Guias por agente explicam caminhos arquivados, autenticação e limitações conhecidas: [Claude Code](docs/agents/claude.md), [Codex](docs/agents/codex.md), [Gemini/Antigravity](docs/agents/gemini.md), [OpenCode](docs/agents/opencode.md) e [GitHub Copilot](docs/agents/copilot.md). Consulte [solução de problemas](docs/troubleshooting.pt-BR.md) para falhas de inicialização, restauração e atualização; veja também o [guia em inglês](docs/troubleshooting.md).
+
+Restaure somente alguns agentes com `mestrion restore --agents claude,codex <arquivo>`; as skills compartilhadas são incluídas automaticamente. Sem `--agents`, a restauração continua incluindo todo o conteúdo do arquivo. Execute `mestrion verify <arquivo>` para validar estrutura, totais do manifesto e hashes SHA-256 por arquivo sem extrair.
+
 Para adicionar outro agente compatível com ACP, defina um perfil em `~/.config/mestrion/agents.yaml`. Consulte o [guia de agentes personalizados](docs/custom-agents.pt-BR.md).
 ![Demo automática de backup e restauração](docs/media/demo-backup.gif)
 
@@ -67,6 +83,8 @@ Fontes das demos e GIFs gerados ficam em [`docs/media/`](docs/media/).
 |---|---|---|
 | Backup | `msn bk` | `mestrion backup` |
 | Restauração | `msn rs <arquivo>` | `mestrion restore <arquivo>` |
+| Verificar arquivo | `msn verify <arquivo>` | `mestrion verify <arquivo>` |
+| Diagnóstico dos agentes | `msn doctor --acp` | `mestrion doctor --acp` |
 | Claude Code | `msn cc` | `mestrion --agent claude` |
 | Codex | `msn cx` | `mestrion --agent codex` |
 | Gemini | `msn gm` | `mestrion --agent gemini` |
@@ -96,6 +114,12 @@ make build
 make install
 ```
 
+Instale com Go (requer Go 1.27+; `mestrion` fica em `GOBIN` ou `$(go env GOPATH)/bin`):
+
+```bash
+go install github.com/winstonajr/mestrion/cmd/mestrion@latest
+```
+
 O completion do shell é gerado localmente:
 
 ```bash
@@ -107,13 +131,21 @@ mestrion completion powershell | Out-String | Invoke-Expression
 
 Os scripts de completion atendem `mestrion` e `msn`. A seleção do agente segue: `--agent`/`-a`, `MESTRION_AGENT`, último agente usado com sucesso em `~/.config/mestrion/config.json` e, por fim, primeiro agente instalado na ordem de preferência. Veja [como configurar](docs/keybindings.md#shell-completion).
 
-Ao iniciar, a TUI verifica o GitHub em segundo plano e baixa e instala automaticamente releases novas após conferir os checksums SHA-256. A sessão atual continua funcionando; o binário atualizado será usado na próxima inicialização. Execute `mestrion update` para instalar na hora ou defina `MESTRION_NO_UPDATE=1` para desativar as atualizações automáticas.
+`mestrion doctor` informa quais agentes estão instalados, detalhes locais de prontidão e problemas na configuração de MCP (arquivos inválidos, comandos ausentes, nomes de servidores duplicados e referências a variáveis de ambiente não definidas) sem exibir segredos. A verificação de inicialização ACP é opcional: execute `mestrion doctor --acp` (ou `--acp --json`) para verificar a negociação ACP de cada agente instalado. O limite padrão é de cinco segundos, configurável até 30 segundos com `--acp-timeout`; a verificação não cria uma sessão do agente. Consulte [solução de problemas](docs/troubleshooting.pt-BR.md).
+
+Ao iniciar, a TUI verifica o GitHub em segundo plano e baixa e instala automaticamente releases novas após conferir os checksums SHA-256. A sessão atual continua funcionando; o binário atualizado será usado na próxima inicialização. Após a substituição, o Mestrion executa `--version` como teste rápido e restaura automaticamente o binário anterior se ele falhar. Instalações via gerenciador de pacotes, código-fonte e `go install` são detectadas e ignoradas, priorizando a atualização pelo instalador correspondente. Execute `mestrion update` para instalar na hora, `mestrion update --check` para informar se há atualização disponível sem instalar ou `mestrion update --channel beta` (ou `MESTRION_UPDATE_CHANNEL=beta`) para incluir pré-releases. Defina `MESTRION_NO_UPDATE=1` para desativar as atualizações automáticas.
 
 ## Detalhes e segurança
 
-Consulte [backup e restauração](docs/backup.md), [skills](docs/skills.md), [atalhos e completion](docs/keybindings.md) e [segurança e privacidade](docs/security.md).
+Consulte [backup e restauração](docs/backup.md), [skills](docs/skills.md), [atalhos e completion](docs/keybindings.md), [solução de problemas](docs/troubleshooting.pt-BR.md) e [segurança e privacidade](docs/security.md).
+
+Arquivos no formato `mestrion-backup/v2` incluem hashes SHA-256 por arquivo e podem ser validados com `mestrion verify`. Arquivos no formato `mestrion-backup/v1`, inclusive os criados por versões anteriores como a v0.6.1, continuam compatíveis para inspeção, verificação e restauração. O campo da versão do Mestrion no manifesto é apenas informativo; formatos incompatíveis no futuro usarão um novo identificador. Os testes de restauração e caminhos são executados no Linux, macOS e Windows; veja a [política de compatibilidade](docs/backup.md#backup-format-compatibility).
 
 **Resumo de segurança:** o Mestrion grava os arquivos localmente com permissão `0600`; arquivos de autenticação ficam de fora, a menos que `--include-auth` seja solicitado. O Mestrion não envia arquivos de backup nem contata provedores durante backup/restore. A restauração valida caminhos e destinos de symlinks antes de gravar. Se você optar por transferir contexto ao trocar de agente, o resumo exato exibido na prévia será enviado ao provedor do novo agente e poderá conter informações sensíveis.
+
+## Comunidade e suporte
+
+Use as [Discussões do GitHub](https://github.com/winstonajr/mestrion/discussions) para dúvidas de configuração, ajuda de uso e ideias, e abra [issues](https://github.com/winstonajr/mestrion/issues/new/choose) para bugs reproduzíveis e pedidos de recursos. Consulte [SUPPORT.md](SUPPORT.md) para todos os canais de suporte, [GOVERNANCE.md](GOVERNANCE.md) para papéis e decisões do projeto e [SECURITY.md](SECURITY.md) para relatar uma vulnerabilidade em privado. Comece a contribuir com uma [`good first issue`](https://github.com/winstonajr/mestrion/labels/good%20first%20issue).
 
 ## Desenvolvimento
 
@@ -121,4 +153,4 @@ Consulte [backup e restauração](docs/backup.md), [skills](docs/skills.md), [at
 make check
 ```
 
-Contribuições seguem GitFlow e Conventional Commits; veja [CONTRIBUTING.md](CONTRIBUTING.md). O projeto usa licença MIT; consulte [LICENSE](LICENSE).
+Contribuições seguem GitFlow e Conventional Commits; veja [CONTRIBUTING.md](CONTRIBUTING.md). Consulte a [visão geral da arquitetura](docs/architecture.md) e os [registros de decisões de arquitetura](docs/adr/README.md) para conhecer os limites dos pacotes, os fluxos de dados e as decisões de projeto. O projeto usa licença MIT; consulte [LICENSE](LICENSE).

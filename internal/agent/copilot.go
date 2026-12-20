@@ -6,6 +6,8 @@ func Copilot() Profile {
 		ID:                    "copilot",
 		Name:                  "Copilot",
 		Bin:                   "copilot",
+		InstallCommand:        "curl -fsSL https://gh.io/copilot-install | bash",
+		DocsURL:               "https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli",
 		Args:                  []string{"--acp"},
 		LoginHint:             "copilot login",
 		WorkspaceSkillDirs:    []string{".github", ".agents", ".claude"},
@@ -13,6 +15,9 @@ func Copilot() Profile {
 		SkipPermissionsConfig: map[string]string{"allow_all": "on"},
 		BackupEntries: []BackupEntry{
 			{Path: ".copilot", Skip: []string{"logs", "session-state/.session-operation-locks"}},
+		},
+		MCPConfigPaths: []string{
+			".copilot/mcp-config.json",
 		},
 	}
 }

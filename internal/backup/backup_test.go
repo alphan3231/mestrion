@@ -3,12 +3,15 @@ package backup
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -75,6 +78,81 @@ func readTar(t *testing.T, archive string) (Manifest, map[string]string) {
 	return m, files
 }
 
+func TestRestoreDryRunAccountingAndConflicts(t *testing.T) {
+	home := t.TempDir()
+	settings := `{"model":"sonnet"}`
+	history := "{\"type\":\"user\"}\n"
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), settings)
+	writeFile(t, filepath.Join(home, ".claude/projects/demo/session.jsonl"), history)
+
+	linkCreated := false
+	if err := os.Symlink("settings.json", filepath.Join(home, ".claude/settings-link")); err != nil {
+		t.Logf("symlink accounting assertion skipped: %v", err)
+	} else {
+		linkCreated = true
+	}
+
+	archive := filepath.Join(t.TempDir(), "dry-run.tar.gz")
+	created, err := Create(Options{
+		Home: home, Agents: []agent.Profile{agent.Claude()}, Output: archive,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "empty-home")
+	dry, err := Restore(RestoreOptions{Archive: archive, Home: dest, DryRun: true})
+	if err != nil {
+		t.Fatalf("dry-run restore: %v", err)
+	}
+	if dry.Files != 2 {
+		t.Errorf("dry-run files = %d, want 2", dry.Files)
+	}
+	wantBytes := int64(len(settings) + len(history))
+	if dry.Bytes != wantBytes {
+		t.Errorf("dry-run bytes = %d, want %d", dry.Bytes, wantBytes)
+	}
+	if linkCreated && dry.Symlinks != 1 {
+		t.Errorf("dry-run symlinks = %d, want 1", dry.Symlinks)
+	}
+	wantManifestFiles := 2
+	if linkCreated {
+		wantManifestFiles++
+	}
+	if created.Manifest.Files != wantManifestFiles || dry.Manifest.Files != wantManifestFiles {
+		t.Errorf("manifest files = %d (dry-run %d), want %d",
+			created.Manifest.Files, dry.Manifest.Files, wantManifestFiles)
+	}
+	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry run created destination: %v", err)
+	}
+
+	conflictDest := t.TempDir()
+	settingsPath := filepath.Join(conflictDest, ".claude/settings.json")
+	writeFile(t, settingsPath, "keep existing")
+	conflict, err := Restore(RestoreOptions{Archive: archive, Home: conflictDest, DryRun: true})
+	if err == nil {
+		t.Fatal("dry-run restore over an existing file should report a conflict")
+	}
+	if len(conflict.Conflicts) != 1 || conflict.Conflicts[0] != ".claude/settings.json" {
+		t.Errorf("dry-run conflicts = %v, want [.claude/settings.json]", conflict.Conflicts)
+	}
+	if got, err := os.ReadFile(settingsPath); err != nil || string(got) != "keep existing" {
+		t.Errorf("dry run changed existing file: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(conflictDest, ".claude/projects/demo/session.jsonl")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry run restored a non-conflicting file: %v", err)
+	}
+}
+
+func manifestAgentIDs(manifest Manifest) []string {
+	ids := make([]string, 0, len(manifest.Agents))
+	for _, entry := range manifest.Agents {
+		ids = append(ids, entry.ID)
+	}
+	return ids
+}
+
 func buildFakeHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -127,6 +205,7 @@ func buildFakeHome(t *testing.T) string {
 	sqlite, err := exec.LookPath("sqlite3")
 	if err != nil {
 		writeFile(t, filepath.Join(home, ".codex/state_1.sqlite"), "fake-sqlite")
+		writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db"), "fake-sqlite")
 		return home
 	}
 	writeFile(t, filepath.Join(home, ".codex/state_1.sqlite-wal"), "wal-noise")
@@ -233,6 +312,30 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	if len(manifest.Agents) < 6 {
 		t.Errorf("manifest agents = %+v", manifest.Agents)
 	}
+	if manifest.Format != Format || len(manifest.Hashes) == 0 {
+		t.Fatalf("manifest format = %q, hashes = %d; want %q with per-file hashes", manifest.Format, len(manifest.Hashes), Format)
+	}
+	for _, fileHash := range manifest.Hashes {
+		name := payloadPrefix + fileHash.Path
+		content, ok := files[name]
+		if !ok {
+			t.Fatalf("manifest hash references missing entry %q", name)
+		}
+		if strings.HasPrefix(content, "->") {
+			t.Fatalf("manifest should not hash symlink %q", name)
+		}
+		sum := sha256.Sum256([]byte(content))
+		if fileHash.SHA256 != hex.EncodeToString(sum[:]) {
+			t.Errorf("manifest hash for %q = %s, want %x", fileHash.Path, fileHash.SHA256, sum)
+		}
+	}
+	verified, err := Verify(archive, nil)
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if verified.Files == 0 || verified.Symlinks == 0 || verified.Bytes != manifest.Bytes {
+		t.Fatalf("Verify result = %+v, manifest = %+v", verified, manifest)
+	}
 
 	// Verify the SQLite snapshot dropped secrets but kept sessions.
 	if data, ok := files["files/.local/share/opencode/opencode.db"]; ok {
@@ -307,7 +410,7 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 		}
 	}
 	link, err := os.Readlink(filepath.Join(dest, ".copilot/skills/eng"))
-	if err != nil || link != "../../.gemini/config/skills/eng" {
+	if err != nil || filepath.ToSlash(link) != "../../.gemini/config/skills/eng" {
 		t.Errorf("restored symlink = %q, %v", link, err)
 	}
 	for name, expected := range files {
@@ -315,7 +418,7 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 		dst := filepath.Join(dest, filepath.FromSlash(rel))
 		if strings.HasPrefix(expected, "->") {
 			got, err := os.Readlink(dst)
-			if err != nil || got != strings.TrimPrefix(expected, "->") {
+			if err != nil || filepath.ToSlash(got) != strings.TrimPrefix(expected, "->") {
 				t.Errorf("restored symlink %s = %q, %v; want %q", rel, got, err, strings.TrimPrefix(expected, "->"))
 			}
 			continue
@@ -336,6 +439,119 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	}
 	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest, Force: true}); err != nil {
 		t.Errorf("force restore: %v", err)
+	}
+}
+
+func TestBackupSkipsSQLiteCompanionsWithoutSnapshotTool(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db"), "db")
+	writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db-wal"), "wal")
+	writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db-shm"), "shm")
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	if _, err := Create(Options{Home: home, Agents: []agent.Profile{agent.OpenCode()}, Output: archive}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	_, files := readTar(t, archive)
+	if _, ok := files["files/.local/share/opencode/opencode.db"]; !ok {
+		t.Error("archive missing opencode.db")
+	}
+	for _, banned := range []string{
+		"files/.local/share/opencode/opencode.db-wal",
+		"files/.local/share/opencode/opencode.db-shm",
+	} {
+		if _, ok := files[banned]; ok {
+			t.Errorf("archive should not contain %s", banned)
+		}
+	}
+}
+
+func TestRestoreSelectedAgentsIncludesSharedAndPreservesUnselectedState(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), "claude settings")
+	writeFile(t, filepath.Join(home, ".codex/config.toml"), "codex config")
+	writeFile(t, filepath.Join(home, ".agents/skills/shared/SKILL.md"), "shared skill")
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	if _, err := Create(Options{
+		Home: home, Agents: []agent.Profile{agent.Claude(), agent.Codex()},
+		IncludeShared: true, Output: archive,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	dest := t.TempDir()
+	writeFile(t, filepath.Join(dest, ".codex/config.toml"), "existing codex config")
+	options := RestoreOptions{
+		Archive: archive, Home: dest, Agents: []agent.Profile{agent.Claude()},
+		IncludeShared: true,
+	}
+	dry, err := Restore(RestoreOptions{
+		Archive: options.Archive, Home: options.Home, Agents: options.Agents,
+		IncludeShared: options.IncludeShared, DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("selective dry run: %v", err)
+	}
+	if dry.Files != 2 || dry.Bytes != int64(len("claude settings")+len("shared skill")) {
+		t.Fatalf("selective dry-run totals = %d files, %d bytes", dry.Files, dry.Bytes)
+	}
+	if got := manifestAgentIDs(dry.Manifest); strings.Join(got, ",") != "claude,shared" {
+		t.Fatalf("selective dry-run agents = %v", got)
+	}
+
+	result, err := Restore(options)
+	if err != nil {
+		t.Fatalf("selective restore: %v", err)
+	}
+	if result.Files != 2 || result.Bytes != int64(len("claude settings")+len("shared skill")) {
+		t.Fatalf("selective restore totals = %d files, %d bytes", result.Files, result.Bytes)
+	}
+	for _, rel := range []string{
+		".claude/settings.json",
+		".agents/skills/shared/SKILL.md",
+	} {
+		if _, err := os.Stat(filepath.Join(dest, rel)); err != nil {
+			t.Errorf("selected file %s was not restored: %v", rel, err)
+		}
+	}
+	codex, err := os.ReadFile(filepath.Join(dest, ".codex/config.toml"))
+	if err != nil || string(codex) != "existing codex config" {
+		t.Fatalf("unselected file changed: %q, %v", codex, err)
+	}
+
+	if _, err := Restore(options); err == nil {
+		t.Fatal("selective restore should report conflicts for selected existing files")
+	}
+	options.Force = true
+	if _, err := Restore(options); err != nil {
+		t.Fatalf("selective force restore: %v", err)
+	}
+	codex, err = os.ReadFile(filepath.Join(dest, ".codex/config.toml"))
+	if err != nil || string(codex) != "existing codex config" {
+		t.Fatalf("force restore changed unselected file: %q, %v", codex, err)
+	}
+}
+
+func TestRestoreRejectsSelectedAgentMissingFromArchive(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), "claude settings")
+	archive := filepath.Join(t.TempDir(), "claude.tar.gz")
+	if _, err := Create(Options{
+		Home: home, Agents: []agent.Profile{agent.Claude()}, IncludeShared: true, Output: archive,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	dest := t.TempDir()
+	_, err := Restore(RestoreOptions{
+		Archive: archive, Home: dest, Agents: []agent.Profile{agent.Codex()},
+		IncludeShared: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "codex") {
+		t.Fatalf("restore missing agent error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, ".claude/settings.json")); !os.IsNotExist(err) {
+		t.Fatalf("restore wrote data before rejecting the missing agent: %v", err)
 	}
 }
 
@@ -446,6 +662,10 @@ func TestEncryptedBackupRestoresWithPassphrase(t *testing.T) {
 	if !result.Manifest.Encrypted {
 		t.Fatal("restored manifest does not identify encryption")
 	}
+	verified, err := Verify(archive, []age.Identity{identity})
+	if err != nil || verified.Files != 1 {
+		t.Fatalf("Verify encrypted backup = %+v, %v", verified, err)
+	}
 	got, err := os.ReadFile(filepath.Join(dest, ".claude/settings.json"))
 	if err != nil || string(got) != `{"theme":"dark"}` {
 		t.Fatalf("restored file = %q, %v", got, err)
@@ -500,6 +720,90 @@ func TestEncryptedBackupSupportsPostQuantumAgeRecipientKey(t *testing.T) {
 	}
 }
 
+func TestVerifyDetectsCorruptArchivesAndManifestMismatches(t *testing.T) {
+	t.Setenv("MESTRION_LANG", "en")
+	content := `{"model":"sonnet"}`
+	goodSum := sha256.Sum256([]byte(content))
+	goodHash := hex.EncodeToString(goodSum[:])
+	validManifest := Manifest{
+		Format: Format,
+		Files:  1,
+		Bytes:  int64(len(content)),
+		Hashes: []FileHash{{Path: ".claude/settings.json", SHA256: goodHash}},
+	}
+
+	t.Run("tampered file", func(t *testing.T) {
+		archive := filepath.Join(t.TempDir(), "tampered.tar.gz")
+		makeArchiveWithManifest(t, archive, validManifest, map[string]string{
+			"files/.claude/settings.json": `{"model":"evil"}`,
+		})
+		_, err := Verify(archive, nil)
+		if err == nil || !strings.Contains(err.Error(), ".claude/settings.json") || !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("Verify tampered archive error = %v", err)
+		}
+		if _, err := Restore(RestoreOptions{Archive: archive, Home: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("Restore tampered archive error = %v", err)
+		}
+	})
+
+	t.Run("missing hash", func(t *testing.T) {
+		archive := filepath.Join(t.TempDir(), "missing-hash.tar.gz")
+		manifest := validManifest
+		manifest.Hashes = nil
+		makeArchiveWithManifest(t, archive, manifest, map[string]string{
+			"files/.claude/settings.json": content,
+		})
+		_, err := Verify(archive, nil)
+		if err == nil || !strings.Contains(err.Error(), "missing a hash") {
+			t.Fatalf("Verify missing-hash archive error = %v", err)
+		}
+	})
+
+	t.Run("manifest totals mismatch", func(t *testing.T) {
+		archive := filepath.Join(t.TempDir(), "totals.tar.gz")
+		manifest := validManifest
+		manifest.Files = 2
+		makeArchiveWithManifest(t, archive, manifest, map[string]string{
+			"files/.claude/settings.json": content,
+		})
+		_, err := Verify(archive, nil)
+		if err == nil || !strings.Contains(err.Error(), "manifest records 2 files") {
+			t.Fatalf("Verify totals mismatch error = %v", err)
+		}
+	})
+
+	t.Run("truncated archive", func(t *testing.T) {
+		home := t.TempDir()
+		writeFile(t, filepath.Join(home, ".claude/settings.json"), content)
+		archive := filepath.Join(t.TempDir(), "truncated.tar.gz")
+		if _, err := Create(Options{Home: home, Agents: []agent.Profile{agent.Claude()}, Output: archive}); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		data, err := os.ReadFile(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(archive, data[:len(data)/2], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Verify(archive, nil)
+		if err == nil || !strings.Contains(err.Error(), "corrupt") {
+			t.Fatalf("Verify truncated archive error = %v", err)
+		}
+	})
+}
+
+func TestVerifyAcceptsV1Archive(t *testing.T) {
+	archive := filepath.Join("testdata", "mestrion-backup-v1-v0.6.1.tar.gz")
+	res, err := Verify(archive, nil)
+	if err != nil {
+		t.Fatalf("Verify legacy archive: %v", err)
+	}
+	if res.Manifest.Format != FormatV1 || res.Files != 2 || res.Bytes != res.Manifest.Bytes {
+		t.Fatalf("unexpected legacy verify result: %+v", res)
+	}
+}
+
 func TestCreateRefusesOverwrite(t *testing.T) {
 	home := buildFakeHome(t)
 	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
@@ -514,6 +818,27 @@ func TestCreateRefusesOverwrite(t *testing.T) {
 
 func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	t.Helper()
+	manifest := Manifest{Format: format}
+	if format == Format {
+		names := make([]string, 0, len(entries))
+		for name := range entries {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			content := entries[name]
+			rel := strings.TrimSuffix(strings.TrimPrefix(name, payloadPrefix), "/")
+			sum := sha256.Sum256([]byte(content))
+			manifest.Hashes = append(manifest.Hashes, FileHash{Path: rel, SHA256: hex.EncodeToString(sum[:])})
+			manifest.Files++
+			manifest.Bytes += int64(len(content))
+		}
+	}
+	makeArchiveWithManifest(t, path, manifest, entries)
+}
+
+func makeArchiveWithManifest(t *testing.T, path string, manifest Manifest, entries map[string]string) {
+	t.Helper()
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
@@ -525,7 +850,6 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	}()
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
-	manifest := Manifest{Format: format}
 	b, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -536,7 +860,13 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	if _, err := tw.Write(b); err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range entries {
+	names := make([]string, 0, len(entries))
+	for name := range entries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		content := entries[name]
 		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
@@ -767,7 +1097,7 @@ func TestRestoreRefusesPreexistingSymlinkParent(t *testing.T) {
 	writeFile(t, marker, "unchanged")
 	home := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(home, ".copilot")); err != nil {
-		t.Fatal(err)
+		t.Skipf("symlink creation is unavailable on this platform: %v", err)
 	}
 	archive := filepath.Join(t.TempDir(), "symlink-parent.tar.gz")
 	makeArchive(t, archive, Format, map[string]string{
@@ -794,9 +1124,12 @@ func TestRestoreRejectsWrongFormat(t *testing.T) {
 
 func TestInspectListsManifestAndContentsWithoutExtracting(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "inspect.tar.gz")
+	sum := sha256.Sum256([]byte("model"))
 	manifest := Manifest{
 		Format: Format, IncludeAuth: true,
 		Agents: []AgentSummary{{ID: "codex", Files: 1, Bytes: 5}},
+		Files:  1, Bytes: 5,
+		Hashes: []FileHash{{Path: ".codex/config.toml", SHA256: hex.EncodeToString(sum[:])}},
 	}
 	f, err := os.Create(archive)
 	if err != nil {
@@ -839,5 +1172,103 @@ func TestInspectListsManifestAndContentsWithoutExtracting(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Path != ".codex/config.toml" || entries[0].Type != "file" || entries[0].Size != 5 {
 		t.Fatalf("unexpected entries: %+v", entries)
+	}
+}
+
+func TestRestoreCompatibilityWithV061Archive(t *testing.T) {
+	archive := filepath.Join("testdata", "mestrion-backup-v1-v0.6.1.tar.gz")
+	manifest, entries, err := Inspect(archive)
+	if err != nil {
+		t.Fatalf("Inspect legacy archive: %v", err)
+	}
+	if manifest.Format != FormatV1 || !strings.HasPrefix(manifest.Version, "v0.6.1") {
+		t.Fatalf("unexpected legacy manifest: %+v", manifest)
+	}
+	if manifest.Files != 2 || len(entries) != 5 {
+		t.Fatalf("legacy manifest entries = %d files, %d paths; want 2 files, 5 paths", manifest.Files, len(entries))
+	}
+
+	dest := t.TempDir()
+	result, err := Restore(RestoreOptions{Archive: archive, Home: dest})
+	if err != nil {
+		t.Fatalf("Restore legacy archive: %v", err)
+	}
+	if result.Files != 2 || result.Bytes != manifest.Bytes {
+		t.Fatalf("restore result = %d files, %d bytes; want 2 files, %d bytes", result.Files, result.Bytes, manifest.Bytes)
+	}
+	for path, want := range map[string]string{
+		".claude/settings.json":          "{\"model\":\"sonnet\",\"theme\":\"legacy-test\"}\n",
+		".claude/skills/review/SKILL.md": "# Legacy fixture skill\n\nRestored from Mestrion v0.6.1.\n",
+	} {
+		got, err := os.ReadFile(filepath.Join(dest, filepath.FromSlash(path)))
+		if err != nil || string(got) != want {
+			t.Errorf("restored %s = %q, %v; want %q", path, got, err, want)
+		}
+	}
+
+	conflictResult, err := Restore(RestoreOptions{Archive: archive, Home: dest})
+	if err == nil || len(conflictResult.Conflicts) != 2 {
+		t.Fatalf("restore over existing files = conflicts %v, error %v; want 2 conflicts", conflictResult.Conflicts, err)
+	}
+	writeFile(t, filepath.Join(dest, ".claude/settings.json"), "modified")
+	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest, Force: true}); err != nil {
+		t.Fatalf("force restore legacy archive: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dest, ".claude/settings.json"))
+	if err != nil || string(got) != "{\"model\":\"sonnet\",\"theme\":\"legacy-test\"}\n" {
+		t.Fatalf("force restore settings = %q, %v", got, err)
+	}
+}
+
+func TestCreateExcludesSkippedPathsAndKeepsStateCounts(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".copilot/config.json"), `{"theme":"dark"}`)
+	writeFile(t, filepath.Join(home, ".copilot/session-state/cb0ee2f6/events.jsonl"), `{"type":"user"}`+"\n")
+	writeFile(t, filepath.Join(home, ".copilot/session-state/.session-operation-locks/cb0ee2f6.lock"), "lock")
+	writeFile(t, filepath.Join(home, ".copilot/logs/cli.log"), "noise")
+	writeFile(t, filepath.Join(home, ".copilot/logs/nested/debug.log"), "noise")
+	profile := agent.Profile{
+		ID:   "copilot",
+		Name: "Copilot",
+		BackupEntries: []agent.BackupEntry{
+			{Path: ".copilot", Skip: []string{"logs", "session-state/.session-operation-locks"}},
+		},
+	}
+	archive := filepath.Join(t.TempDir(), "exclusion.tar.gz")
+	res, err := Create(Options{
+		Home:   home,
+		Agents: []agent.Profile{profile},
+		Output: archive,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	manifest, files := readTar(t, archive)
+
+	for _, banned := range []string{
+		"files/.copilot/logs/cli.log",
+		"files/.copilot/logs/nested/debug.log",
+		"files/.copilot/session-state/.session-operation-locks/cb0ee2f6.lock",
+	} {
+		if _, ok := files[banned]; ok {
+			t.Errorf("excluded path %s was archived", banned)
+		}
+	}
+	for _, kept := range []string{
+		"files/.copilot/config.json",
+		"files/.copilot/session-state/cb0ee2f6/events.jsonl",
+	} {
+		if _, ok := files[kept]; !ok {
+			t.Errorf("retained path %s missing from archive", kept)
+		}
+	}
+	if len(files) != 2 {
+		t.Errorf("archive holds %d files, want 2: %v", len(files), files)
+	}
+	if manifest.Files != 2 || res.Manifest.Files != 2 {
+		t.Errorf("manifest files = %d (result %d), want 2", manifest.Files, res.Manifest.Files)
+	}
+	if len(manifest.Agents) != 1 || manifest.Agents[0].ID != "copilot" || manifest.Agents[0].Files != 2 {
+		t.Errorf("manifest agents = %+v, want one copilot entry with 2 files", manifest.Agents)
 	}
 }

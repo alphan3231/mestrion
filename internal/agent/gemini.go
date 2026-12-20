@@ -6,6 +6,8 @@ func Gemini() Profile {
 		ID:                  "gemini",
 		Name:                "Gemini",
 		Bin:                 "agy",
+		InstallCommand:      "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+		DocsURL:             "https://antigravity.google/docs/cli",
 		Args:                []string{"acp"},
 		WorkspaceSkillDirs:  []string{".agents", ".agent", "_agents", "_agent"},
 		GlobalSkillDirs:     []string{".gemini/config/skills", ".gemini/antigravity-cli/skills", ".gemini/antigravity-cli/builtin/skills"},
@@ -22,6 +24,9 @@ func Gemini() Profile {
 			".gemini/oauth_creds.json",
 			".gemini/google_accounts.json",
 			".gemini/antigravity-acp/acp_token.json",
+		},
+		MCPConfigPaths: []string{
+			".gemini/settings.json",
 		},
 	}
 }
