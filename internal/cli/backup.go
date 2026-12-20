@@ -280,35 +280,9 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	encrypted, err := backup.IsEncrypted(archive)
+	identities, err := loadArchiveIdentities(archive, *identity, stderr)
 	if err != nil {
 		return err
-	}
-	var identities []age.Identity
-	if encrypted {
-		if *identity != "" {
-			data, err := os.ReadFile(*identity)
-			if err != nil {
-				return fmt.Errorf(i18n.T("read age identity: %w", "ler identidade age: %w"), err)
-			}
-			identities, err = age.ParseIdentities(strings.NewReader(string(data)))
-			if err != nil {
-				return fmt.Errorf(i18n.T("parse age identity: %w", "interpretar identidade age: %w"), err)
-			}
-			if len(identities) == 0 {
-				return errors.New(i18n.T("age identity file contains no usable identities", "o arquivo de identidade age não contém identidades válidas"))
-			}
-		} else {
-			passphrase, err := readAgePassphrase(stderr, false)
-			if err != nil {
-				return err
-			}
-			identity, err := age.NewScryptIdentity(passphrase)
-			if err != nil {
-				return fmt.Errorf(i18n.T("create age passphrase identity: %w", "criar identidade de senha age: %w"), err)
-			}
-			identities = append(identities, identity)
-		}
 	}
 
 	res, err := backup.Restore(backup.RestoreOptions{
@@ -377,6 +351,76 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	return nil
+}
+
+func runVerify(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet(commandName()+" verify", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	identity := fs.String("identity", "", i18n.T("age identity file for decrypting recipient-encrypted backups", "arquivo de identidade age para descriptografar backups com destinatário"))
+	var usageErr error
+	fs.Usage = func() {
+		_, usageErr = fmt.Fprint(stderr, i18n.T("Usage: ", "Uso: "), commandName(), i18n.T(
+			" verify [options] <file.tar.gz[.age]>\n\nChecks archive structure, per-file SHA-256 hashes and manifest totals without extracting.\n\nOptions:\n",
+			" verify [opções] <arquivo.tar.gz[.age]>\n\nVerifica a estrutura do arquivo, os hashes SHA-256 por arquivo e os totais do manifesto sem extrair.\n\nOpções:\n",
+		))
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return usageErr
+		}
+		return err
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return errors.Join(errors.New(i18n.T("provide the backup file", "informe o arquivo de backup")), usageErr)
+	}
+	archive := fs.Arg(0)
+	identities, err := loadArchiveIdentities(archive, *identity, stderr)
+	if err != nil {
+		return err
+	}
+	res, err := backup.Verify(archive, identities)
+	if err != nil {
+		return err
+	}
+	return writeOutputLine(stdout, i18n.F(
+		"OK: %s verified: %d files, %d symlinks, %d directories (%s)",
+		"OK: %s verificado: %d arquivos, %d symlinks, %d diretórios (%s)",
+		archive, res.Files, res.Symlinks, res.Dirs, humanBytes(res.Bytes)))
+}
+
+func loadArchiveIdentities(archive, identityFile string, stderr io.Writer) ([]age.Identity, error) {
+	encrypted, err := backup.IsEncrypted(archive)
+	if err != nil {
+		return nil, err
+	}
+	if !encrypted {
+		return nil, nil
+	}
+	if identityFile != "" {
+		data, err := os.ReadFile(identityFile)
+		if err != nil {
+			return nil, fmt.Errorf(i18n.T("read age identity: %w", "ler identidade age: %w"), err)
+		}
+		identities, err := age.ParseIdentities(strings.NewReader(string(data)))
+		if err != nil {
+			return nil, fmt.Errorf(i18n.T("parse age identity: %w", "interpretar identidade age: %w"), err)
+		}
+		if len(identities) == 0 {
+			return nil, errors.New(i18n.T("age identity file contains no usable identities", "o arquivo de identidade age não contém identidades válidas"))
+		}
+		return identities, nil
+	}
+	passphrase, err := readAgePassphrase(stderr, false)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := age.NewScryptIdentity(passphrase)
+	if err != nil {
+		return nil, fmt.Errorf(i18n.T("create age passphrase identity: %w", "criar identidade de senha age: %w"), err)
+	}
+	return []age.Identity{identity}, nil
 }
 
 func readAgePassphrase(stderr io.Writer, confirm bool) (string, error) {

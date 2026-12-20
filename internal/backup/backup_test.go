@@ -3,12 +3,15 @@ package backup
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -241,6 +244,30 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	}
 	if len(manifest.Agents) < 6 {
 		t.Errorf("manifest agents = %+v", manifest.Agents)
+	}
+	if manifest.Format != Format || len(manifest.Hashes) == 0 {
+		t.Fatalf("manifest format = %q, hashes = %d; want %q with per-file hashes", manifest.Format, len(manifest.Hashes), Format)
+	}
+	for _, fileHash := range manifest.Hashes {
+		name := payloadPrefix + fileHash.Path
+		content, ok := files[name]
+		if !ok {
+			t.Fatalf("manifest hash references missing entry %q", name)
+		}
+		if strings.HasPrefix(content, "->") {
+			t.Fatalf("manifest should not hash symlink %q", name)
+		}
+		sum := sha256.Sum256([]byte(content))
+		if fileHash.SHA256 != hex.EncodeToString(sum[:]) {
+			t.Errorf("manifest hash for %q = %s, want %x", fileHash.Path, fileHash.SHA256, sum)
+		}
+	}
+	verified, err := Verify(archive, nil)
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if verified.Files == 0 || verified.Symlinks == 0 || verified.Bytes != manifest.Bytes {
+		t.Fatalf("Verify result = %+v, manifest = %+v", verified, manifest)
 	}
 
 	// Verify the SQLite snapshot dropped secrets but kept sessions.
@@ -568,6 +595,10 @@ func TestEncryptedBackupRestoresWithPassphrase(t *testing.T) {
 	if !result.Manifest.Encrypted {
 		t.Fatal("restored manifest does not identify encryption")
 	}
+	verified, err := Verify(archive, []age.Identity{identity})
+	if err != nil || verified.Files != 1 {
+		t.Fatalf("Verify encrypted backup = %+v, %v", verified, err)
+	}
 	got, err := os.ReadFile(filepath.Join(dest, ".claude/settings.json"))
 	if err != nil || string(got) != `{"theme":"dark"}` {
 		t.Fatalf("restored file = %q, %v", got, err)
@@ -622,6 +653,90 @@ func TestEncryptedBackupSupportsPostQuantumAgeRecipientKey(t *testing.T) {
 	}
 }
 
+func TestVerifyDetectsCorruptArchivesAndManifestMismatches(t *testing.T) {
+	t.Setenv("MESTRION_LANG", "en")
+	content := `{"model":"sonnet"}`
+	goodSum := sha256.Sum256([]byte(content))
+	goodHash := hex.EncodeToString(goodSum[:])
+	validManifest := Manifest{
+		Format: Format,
+		Files:  1,
+		Bytes:  int64(len(content)),
+		Hashes: []FileHash{{Path: ".claude/settings.json", SHA256: goodHash}},
+	}
+
+	t.Run("tampered file", func(t *testing.T) {
+		archive := filepath.Join(t.TempDir(), "tampered.tar.gz")
+		makeArchiveWithManifest(t, archive, validManifest, map[string]string{
+			"files/.claude/settings.json": `{"model":"evil"}`,
+		})
+		_, err := Verify(archive, nil)
+		if err == nil || !strings.Contains(err.Error(), ".claude/settings.json") || !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("Verify tampered archive error = %v", err)
+		}
+		if _, err := Restore(RestoreOptions{Archive: archive, Home: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("Restore tampered archive error = %v", err)
+		}
+	})
+
+	t.Run("missing hash", func(t *testing.T) {
+		archive := filepath.Join(t.TempDir(), "missing-hash.tar.gz")
+		manifest := validManifest
+		manifest.Hashes = nil
+		makeArchiveWithManifest(t, archive, manifest, map[string]string{
+			"files/.claude/settings.json": content,
+		})
+		_, err := Verify(archive, nil)
+		if err == nil || !strings.Contains(err.Error(), "missing a hash") {
+			t.Fatalf("Verify missing-hash archive error = %v", err)
+		}
+	})
+
+	t.Run("manifest totals mismatch", func(t *testing.T) {
+		archive := filepath.Join(t.TempDir(), "totals.tar.gz")
+		manifest := validManifest
+		manifest.Files = 2
+		makeArchiveWithManifest(t, archive, manifest, map[string]string{
+			"files/.claude/settings.json": content,
+		})
+		_, err := Verify(archive, nil)
+		if err == nil || !strings.Contains(err.Error(), "manifest records 2 files") {
+			t.Fatalf("Verify totals mismatch error = %v", err)
+		}
+	})
+
+	t.Run("truncated archive", func(t *testing.T) {
+		home := t.TempDir()
+		writeFile(t, filepath.Join(home, ".claude/settings.json"), content)
+		archive := filepath.Join(t.TempDir(), "truncated.tar.gz")
+		if _, err := Create(Options{Home: home, Agents: []agent.Profile{agent.Claude()}, Output: archive}); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		data, err := os.ReadFile(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(archive, data[:len(data)/2], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Verify(archive, nil)
+		if err == nil || !strings.Contains(err.Error(), "corrupt") {
+			t.Fatalf("Verify truncated archive error = %v", err)
+		}
+	})
+}
+
+func TestVerifyAcceptsV1Archive(t *testing.T) {
+	archive := filepath.Join("testdata", "mestrion-backup-v1-v0.6.1.tar.gz")
+	res, err := Verify(archive, nil)
+	if err != nil {
+		t.Fatalf("Verify legacy archive: %v", err)
+	}
+	if res.Manifest.Format != FormatV1 || res.Files != 2 || res.Bytes != res.Manifest.Bytes {
+		t.Fatalf("unexpected legacy verify result: %+v", res)
+	}
+}
+
 func TestCreateRefusesOverwrite(t *testing.T) {
 	home := buildFakeHome(t)
 	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
@@ -636,6 +751,27 @@ func TestCreateRefusesOverwrite(t *testing.T) {
 
 func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	t.Helper()
+	manifest := Manifest{Format: format}
+	if format == Format {
+		names := make([]string, 0, len(entries))
+		for name := range entries {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			content := entries[name]
+			rel := strings.TrimSuffix(strings.TrimPrefix(name, payloadPrefix), "/")
+			sum := sha256.Sum256([]byte(content))
+			manifest.Hashes = append(manifest.Hashes, FileHash{Path: rel, SHA256: hex.EncodeToString(sum[:])})
+			manifest.Files++
+			manifest.Bytes += int64(len(content))
+		}
+	}
+	makeArchiveWithManifest(t, path, manifest, entries)
+}
+
+func makeArchiveWithManifest(t *testing.T, path string, manifest Manifest, entries map[string]string) {
+	t.Helper()
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
@@ -647,7 +783,6 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	}()
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
-	manifest := Manifest{Format: format}
 	b, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -658,7 +793,13 @@ func makeArchive(t *testing.T, path, format string, entries map[string]string) {
 	if _, err := tw.Write(b); err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range entries {
+	names := make([]string, 0, len(entries))
+	for name := range entries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		content := entries[name]
 		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
@@ -916,9 +1057,12 @@ func TestRestoreRejectsWrongFormat(t *testing.T) {
 
 func TestInspectListsManifestAndContentsWithoutExtracting(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "inspect.tar.gz")
+	sum := sha256.Sum256([]byte("model"))
 	manifest := Manifest{
 		Format: Format, IncludeAuth: true,
 		Agents: []AgentSummary{{ID: "codex", Files: 1, Bytes: 5}},
+		Files:  1, Bytes: 5,
+		Hashes: []FileHash{{Path: ".codex/config.toml", SHA256: hex.EncodeToString(sum[:])}},
 	}
 	f, err := os.Create(archive)
 	if err != nil {
@@ -970,7 +1114,7 @@ func TestRestoreCompatibilityWithV061Archive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect legacy archive: %v", err)
 	}
-	if manifest.Format != Format || !strings.HasPrefix(manifest.Version, "v0.6.1") {
+	if manifest.Format != FormatV1 || !strings.HasPrefix(manifest.Version, "v0.6.1") {
 		t.Fatalf("unexpected legacy manifest: %+v", manifest)
 	}
 	if manifest.Files != 2 || len(entries) != 5 {

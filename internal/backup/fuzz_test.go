@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path"
@@ -25,7 +27,24 @@ func fuzzArchiveBytes(format string, entries ...fuzzTarEntry) []byte {
 	var out bytes.Buffer
 	gz := gzip.NewWriter(&out)
 	tw := tar.NewWriter(gz)
-	manifest, _ := json.Marshal(Manifest{Format: format})
+	manifestData := Manifest{Format: format}
+	if format == Format {
+		for _, entry := range entries {
+			typ := entry.typ
+			if typ == 0 {
+				typ = tar.TypeReg
+			}
+			if typ != tar.TypeReg || !strings.HasPrefix(entry.name, payloadPrefix) {
+				continue
+			}
+			rel := strings.TrimSuffix(strings.TrimPrefix(entry.name, payloadPrefix), "/")
+			sum := sha256.Sum256(entry.content)
+			manifestData.Hashes = append(manifestData.Hashes, FileHash{Path: rel, SHA256: hex.EncodeToString(sum[:])})
+			manifestData.Files++
+			manifestData.Bytes += int64(len(entry.content))
+		}
+	}
+	manifest, _ := json.Marshal(manifestData)
 	_ = tw.WriteHeader(&tar.Header{Name: ManifestName, Mode: 0o600, Size: int64(len(manifest)), Typeflag: tar.TypeReg})
 	_, _ = tw.Write(manifest)
 	for _, entry := range entries {
