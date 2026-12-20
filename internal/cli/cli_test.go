@@ -329,6 +329,7 @@ func TestBackupWarnsWhenIncludingAuth(t *testing.T) {
 func TestBackupUsesCustomProfileDeclaredPaths(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("MESTRION_LANG", "en")
 	for path, content := range map[string]string{
 		".local-agent/config.json": "config",
