@@ -291,18 +291,12 @@ func (t *transcript) renderAgent(e *entry) string {
 	if txt == "" {
 		return ""
 	}
-	if t.md != nil {
+	if e.final && t.md != nil {
 		if out, err := t.md.Render(txt); err == nil {
 			return indentBlock(trimBlock(out), "  ")
 		}
 	}
-	lines := strings.Split(wordwrap.String(txt, max(t.width-4, 10)), "\n")
-	for i, l := range lines {
-		if l != "" {
-			lines[i] = "  " + l
-		}
-	}
-	return strings.Join(lines, "\n")
+	return t.prefixed(txt, styleSecondary.Render("│")+" ", styleSecondary.Render("│")+" ", lipgloss.NewStyle())
 }
 
 // indentBlock prefixes every non-empty line with prefix and trims trailing

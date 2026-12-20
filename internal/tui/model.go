@@ -157,9 +157,9 @@ func New(profile agent.Profile, client *acp.Client, opts Options, all []skills.S
 }
 
 type (
-	eventMsg struct {
+	eventBatchMsg struct {
 		client *acp.Client
-		ev     acp.Event
+		events []acp.Event
 	}
 	eventsClosed struct{ client *acp.Client }
 	sessionMsg   struct {
@@ -199,8 +199,34 @@ func (m *Model) waitEvent() tea.Cmd {
 		if !ok {
 			return eventsClosed{client: client}
 		}
-		return eventMsg{client: client, ev: ev}
+		return eventBatchMsg{client: client, events: collectEventBatch(ch, ev)}
 	}
+}
+
+func collectEventBatch(ch <-chan acp.Event, first acp.Event) []acp.Event {
+	events := []acp.Event{first}
+	switch first.(type) {
+	case acp.PermissionEvent, acp.ExitEvent:
+		return events
+	}
+	timer := time.NewTimer(24 * time.Millisecond)
+	defer timer.Stop()
+	for len(events) < 128 {
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				return events
+			}
+			events = append(events, ev)
+			switch ev.(type) {
+			case acp.PermissionEvent, acp.ExitEvent:
+				return events
+			}
+		case <-timer.C:
+			return events
+		}
+	}
+	return events
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -231,5 +257,5 @@ func (m *Model) checkForUpdate() tea.Cmd {
 }
 
 func tick() tea.Cmd {
-	return tea.Tick(350*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
+	return tea.Tick(80*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
 }
