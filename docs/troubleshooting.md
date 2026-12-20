@@ -7,7 +7,7 @@ mestrion doctor
 mestrion doctor --json
 ```
 
-`doctor` is read-only. It checks supported agent binaries, versions, credential-file presence, backup size estimates, and `sqlite3` availability.
+`doctor` is read-only. It checks supported agent binaries, versions, credential-file presence, backup size estimates, `sqlite3` availability, and MCP server configuration.
 
 ## Missing ACP adapter
 
@@ -33,6 +33,22 @@ No installer runs without confirmation.
 Symptom: `sqlite3` is reported as not found, or backup/doctor shows a warning about SQLite snapshots.
 
 Install the `sqlite3` command-line tool so Mestrion can use SQLite's online backup for Codex and OpenCode databases. Without it, Mestrion copies raw database files and warns that a running agent could leave an inconsistent copy. Prefer closing the agent before backing up if `sqlite3` is unavailable.
+
+## MCP configuration issues
+
+`mestrion doctor` reads each agent's MCP configuration and reports invalid JSON/TOML, missing command binaries, duplicate server names, and references to unset environment variables. Each issue includes the configuration path and a fix hint. The same details are available in `mestrion doctor --json` under `agents[].mcp_configs`.
+
+| Agent | Files checked |
+| --- | --- |
+| Claude Code | `~/.claude.json` (including per-project `mcpServers`) and `~/.mcp.json` |
+| Codex | `~/.codex/config.toml` (`[mcp_servers.<name>]`) |
+| Gemini | `~/.gemini/settings.json` |
+| OpenCode | `~/.config/opencode/opencode.json` and `opencode.jsonc` |
+| Copilot | `~/.copilot/mcp-config.json` |
+
+The check is read-only and does not print environment values, argument values, or literal secrets. Disabled servers (`disabled: true` or `enabled: false`) and remote-only servers with a `url` are skipped. A command is reported as missing only when it cannot be resolved on the current `PATH`; environment references such as `$NAME`, `${NAME}`, `${env:NAME}`, and `env_vars` entries are reported when they are unset in the environment running `mestrion`. `${NAME:-fallback}` is treated as set.
+
+Limits: Mestrion parses common JSON/JSONC layouts and Codex table-style TOML rather than each agent's full schema or every TOML feature. The check does not validate credentials, network reachability, server arguments, project-local configs in arbitrary working directories, or variables defined only in shell startup files. Doctor never edits MCP configuration; update the reported file or start `mestrion` with the required environment variables.
 
 ## Credential-file permission warnings
 

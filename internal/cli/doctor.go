@@ -49,17 +49,18 @@ type doctorACPResult struct {
 }
 
 type doctorAgent struct {
-	ID                 string           `json:"id"`
-	Name               string           `json:"name"`
-	Binary             string           `json:"binary"`
-	Installed          bool             `json:"installed"`
-	Version            string           `json:"version,omitempty"`
-	CredentialsPresent bool             `json:"credentials_file_detected"`
-	EstimatedBytes     int64            `json:"estimated_backup_bytes"`
-	InstallCommand     string           `json:"install_command,omitempty"`
-	DocsURL            string           `json:"docs_url,omitempty"`
-	Warnings           []string         `json:"warnings,omitempty"`
-	ACPInitialization  *doctorACPResult `json:"acp_initialization,omitempty"`
+	ID                 string            `json:"id"`
+	Name               string            `json:"name"`
+	Binary             string            `json:"binary"`
+	Installed          bool              `json:"installed"`
+	Version            string            `json:"version,omitempty"`
+	CredentialsPresent bool              `json:"credentials_file_detected"`
+	EstimatedBytes     int64             `json:"estimated_backup_bytes"`
+	InstallCommand     string            `json:"install_command,omitempty"`
+	DocsURL            string            `json:"docs_url,omitempty"`
+	Warnings           []string          `json:"warnings,omitempty"`
+	MCPConfigs         []doctorMCPConfig `json:"mcp_configs,omitempty"`
+	ACPInitialization  *doctorACPResult  `json:"acp_initialization,omitempty"`
 }
 
 func runDoctor(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -259,6 +260,7 @@ func diagnose(home string, checkACP bool, acpTimeout time.Duration) (report doct
 				item.Version = truncate(line, 120)
 			}
 		}
+		item.MCPConfigs = analyzeMCP(home, profile)
 		if checkACP {
 			result := checkACPInitialization(profile, acpTimeout)
 			item.ACPInitialization = &result
@@ -344,6 +346,9 @@ func printDoctor(out io.Writer, report doctorReport) error {
 		if err := writeOutputLine(out, "  "+auth); err != nil {
 			return err
 		}
+		if err := printMCPConfigs(out, item.MCPConfigs); err != nil {
+			return err
+		}
 		for _, warning := range item.Warnings {
 			if err := writeOutputLine(out, "  "+i18n.T("warning: ", "aviso: ")+warning); err != nil {
 				return err
@@ -371,6 +376,34 @@ func printDoctor(out io.Writer, report doctorReport) error {
 		sqlite = i18n.T("available", "disponível")
 	}
 	return writeOutputLine(out, i18n.F("sqlite3: %s", "sqlite3: %s", sqlite))
+}
+
+func printMCPConfigs(out io.Writer, configs []doctorMCPConfig) error {
+	for _, config := range configs {
+		state := i18n.T("OK", "OK")
+		if len(config.Issues) > 0 {
+			state = i18n.N(len(config.Issues), "%d issue", "%d issues", "%d problema", "%d problemas")
+		}
+		servers := i18n.N(config.Servers, "%d server", "%d servers", "%d servidor", "%d servidores")
+		if err := writeOutputLine(out, "  "+i18n.F(
+			"MCP config %s: %s, %s",
+			"Config MCP %s: %s, %s",
+			config.Path, servers, state)); err != nil {
+			return err
+		}
+		for _, issue := range config.Issues {
+			prefix := i18n.T("MCP issue", "Problema MCP")
+			if err := writeOutputLine(out, fmt.Sprintf("    %s [%s]: %s", prefix, issue.Code, issue.Message)); err != nil {
+				return err
+			}
+			if issue.Hint != "" {
+				if err := writeOutputLine(out, "      "+i18n.T("fix: ", "correção: ")+issue.Hint); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func truncate(value string, limit int) string {

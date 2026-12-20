@@ -16,5 +16,8 @@ func Copilot() Profile {
 		BackupEntries: []BackupEntry{
 			{Path: ".copilot", Skip: []string{"logs", "session-state/.session-operation-locks"}},
 		},
+		MCPConfigPaths: []string{
+			".copilot/mcp-config.json",
+		},
 	}
 }
