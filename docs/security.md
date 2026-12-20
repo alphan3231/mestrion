@@ -12,7 +12,7 @@ Use `backup --encrypt` for an age passphrase or `backup --recipient <age-public-
 
 Backup and restore operate on local files. Mestrion does not upload archives, configuration, or session history. The TUI sends user prompts to whichever agent CLI the user selected; that agent may communicate with its provider according to its own behavior and configuration. If the user confirms context transfer while switching agents, the exact previewed summary is sent as the first message to the newly selected agent and may contain sensitive conversation details.
 
-The TUI checks GitHub for the latest release tag in the background at startup and shows a notice when a newer version is available. This request contains no backup or conversation data and does not install or replace the running binary. Set `MESTRION_NO_UPDATE=1` to disable the startup check. The explicit `mestrion update` command still prints installer guidance.
+The TUI checks GitHub for a newer release in the background at startup. When one is available, Mestrion downloads the platform archive and its release checksum, verifies SHA-256, then replaces the installed executable. The running process continues unchanged and uses the new binary on the next launch. Only release metadata, the archive, and checksum are requested; no backup or conversation data is sent. Set `MESTRION_NO_UPDATE=1` to disable automatic updates. The explicit `mestrion update` command performs the same verified installation immediately.
 
 ## Restore validation
 
