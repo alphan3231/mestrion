@@ -33,5 +33,9 @@ func Claude() Profile {
 		AuthPaths: []string{
 			".claude/.credentials.json",
 		},
+		MCPConfigPaths: []string{
+			".claude.json",
+			".mcp.json",
+		},
 	}
 }

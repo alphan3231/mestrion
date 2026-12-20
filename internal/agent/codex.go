@@ -37,5 +37,8 @@ func Codex() Profile {
 		AuthPaths: []string{
 			".codex/auth.json",
 		},
+		MCPConfigPaths: []string{
+			".codex/config.toml",
+		},
 	}
 }

@@ -25,5 +25,8 @@ func Gemini() Profile {
 			".gemini/google_accounts.json",
 			".gemini/antigravity-acp/acp_token.json",
 		},
+		MCPConfigPaths: []string{
+			".gemini/settings.json",
+		},
 	}
 }

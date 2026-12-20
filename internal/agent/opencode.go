@@ -20,5 +20,9 @@ func OpenCode() Profile {
 		AuthPaths: []string{
 			".local/share/opencode/auth.json",
 		},
+		MCPConfigPaths: []string{
+			".config/opencode/opencode.json",
+			".config/opencode/opencode.jsonc",
+		},
 	}
 }

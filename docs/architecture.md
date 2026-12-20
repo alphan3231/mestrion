@@ -94,7 +94,7 @@ Scanning rejects unsupported formats, duplicate file entries, unsupported tar en
 
 ### Doctor and setup
 
-`doctor` is read-only by default: it checks agent binaries, credentials presence (without printing secrets), estimated backup size, and SQLite availability, and emits text or `--json`. `setup` and `doctor --fix` reuse the same report; after explicit confirmation they run the missing profiles' documented install commands via the shell and print login guidance. Default doctor never installs or modifies anything.
+`doctor` is read-only by default: it checks agent binaries, credentials presence, MCP configuration (without printing secrets), estimated backup size, and SQLite availability, and emits text or `--json`. `setup` and `doctor --fix` reuse the same report; after explicit confirmation they run the missing profiles' documented install commands via the shell and print login guidance. Default doctor never installs or modifies anything.
 
 ### Update and rollback
 

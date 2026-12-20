@@ -55,6 +55,9 @@ type Profile struct {
 	// AuthPaths lists home-relative files with tokens or credentials. They
 	// are skipped unless the backup explicitly includes authentication.
 	AuthPaths []string
+	// MCPConfigPaths lists home-relative MCP configuration files checked
+	// by doctor without modifying them.
+	MCPConfigPaths []string
 }
 
 // BackupEntry is one file or directory to archive, relative to the user's
