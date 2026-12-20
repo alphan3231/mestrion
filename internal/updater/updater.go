@@ -58,7 +58,7 @@ func Install(ctx context.Context, release Release) error {
 	return installRelease(ctx, newHTTPClient(), release, runtime.GOOS, runtime.GOARCH, executable, releaseAssetHost)
 }
 
-func fetchLatest(ctx context.Context, client *http.Client, endpoint string) (Release, error) {
+func fetchLatest(ctx context.Context, client *http.Client, endpoint string) (release Release, retErr error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return Release{}, fmt.Errorf(i18n.T("create release request: %w", "criar solicitação da release: %w"), err)
@@ -70,7 +70,11 @@ func fetchLatest(ctx context.Context, client *http.Client, endpoint string) (Rel
 	if err != nil {
 		return Release{}, fmt.Errorf(i18n.T("check latest release: %w", "verificar última release: %w"), err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("close release response: %w", "fechar resposta da release: %w"), err))
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return Release{}, fmt.Errorf(i18n.T("GitHub release check returned HTTP %d", "a verificação da release no GitHub retornou HTTP %d"), resp.StatusCode)
 	}
@@ -78,7 +82,6 @@ func fetchLatest(ctx context.Context, client *http.Client, endpoint string) (Rel
 	if err != nil {
 		return Release{}, fmt.Errorf(i18n.T("read release metadata: %w", "ler metadados da release: %w"), err)
 	}
-	var release Release
 	if err := json.Unmarshal(body, &release); err != nil {
 		return Release{}, fmt.Errorf(i18n.T("decode release response: %w", "interpretar resposta da release: %w"), err)
 	}
@@ -159,7 +162,7 @@ func assetURL(release Release, name, allowedHost string) (string, error) {
 	return "", fmt.Errorf(i18n.T("release %s is missing asset %q", "a release %s não contém o arquivo %q"), release.TagName, name)
 }
 
-func download(ctx context.Context, client *http.Client, address string, limit int64) ([]byte, error) {
+func download(ctx context.Context, client *http.Client, address string, limit int64) (data []byte, retErr error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("create asset request: %w", "criar solicitação do arquivo: %w"), err)
@@ -169,7 +172,11 @@ func download(ctx context.Context, client *http.Client, address string, limit in
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("request release asset: %w", "solicitar arquivo da release: %w"), err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("close release asset response: %w", "fechar resposta do arquivo da release: %w"), err))
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf(i18n.T("release asset returned HTTP %d", "o arquivo da release retornou HTTP %d"), resp.StatusCode)
 	}
@@ -255,13 +262,17 @@ func extractZip(archive []byte, wanted string) ([]byte, error) {
 	return readZipFile(executable)
 }
 
-func readZipFile(file *zip.File) ([]byte, error) {
+func readZipFile(file *zip.File) (content []byte, retErr error) {
 	reader, err := file.Open()
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("open executable in update archive: %w", "abrir executável no arquivo de atualização: %w"), err)
 	}
-	defer reader.Close()
-	content, err := readLimited(reader, maxBinarySize)
+	defer func() {
+		if err := reader.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("close executable in update archive: %w", "fechar executável no arquivo de atualização: %w"), err))
+		}
+	}()
+	content, err = readLimited(reader, maxBinarySize)
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("read executable in update archive: %w", "ler executável no arquivo de atualização: %w"), err)
 	}
@@ -271,12 +282,16 @@ func readZipFile(file *zip.File) ([]byte, error) {
 	return content, nil
 }
 
-func extractTarGz(archive []byte, wanted string) ([]byte, error) {
+func extractTarGz(archive []byte, wanted string) (content []byte, retErr error) {
 	compressed, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("open update archive: %w", "abrir arquivo de atualização: %w"), err)
 	}
-	defer compressed.Close()
+	defer func() {
+		if err := compressed.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("close update archive: %w", "fechar arquivo de atualização: %w"), err))
+		}
+	}()
 	reader := tar.NewReader(compressed)
 	for {
 		header, err := reader.Next()
@@ -289,7 +304,7 @@ func extractTarGz(archive []byte, wanted string) ([]byte, error) {
 		if header.Name != wanted {
 			continue
 		}
-		if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA ||
+		if header.Typeflag != tar.TypeReg ||
 			header.Size < 0 || header.Size > maxBinarySize {
 			return nil, errors.New(i18n.T("update archive contains an invalid executable entry", "o arquivo de atualização contém uma entrada de executável inválida"))
 		}
@@ -326,7 +341,7 @@ func uniqueTarExecutable(reader *tar.Reader, wanted string, content []byte) ([]b
 	}
 }
 
-func replaceExecutable(target string, binary []byte) error {
+func replaceExecutable(target string, binary []byte) (retErr error) {
 	info, err := os.Stat(target)
 	if err != nil {
 		return fmt.Errorf(i18n.T("stat current executable: %w", "consultar o executável atual: %w"), err)
@@ -341,7 +356,11 @@ func replaceExecutable(target string, binary []byte) error {
 		return fmt.Errorf(i18n.T("create update file beside executable: %w", "criar arquivo de atualização ao lado do executável: %w"), err)
 	}
 	tempPath := temp.Name()
-	defer os.Remove(tempPath)
+	defer func() {
+		if err := os.Remove(tempPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			retErr = errors.Join(retErr, fmt.Errorf(i18n.T("remove temporary update file: %w", "remover arquivo temporário de atualização: %w"), err))
+		}
+	}()
 	if err := temp.Chmod(info.Mode().Perm()); err != nil {
 		_ = temp.Close()
 		return fmt.Errorf(i18n.T("set updated executable permissions: %w", "definir permissões do executável atualizado: %w"), err)
@@ -372,7 +391,9 @@ func replaceExecutable(target string, binary []byte) error {
 		}
 		return fmt.Errorf(i18n.T("install new executable: %w", "instalar novo executável: %w"), err)
 	}
-	_ = os.Remove(backupPath)
+	if err := os.Remove(backupPath); err != nil {
+		return fmt.Errorf(i18n.T("updated executable but could not remove previous version: %w", "executável atualizado, mas não foi possível remover a versão anterior: %w"), err)
+	}
 	return nil
 }
 
