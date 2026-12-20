@@ -167,7 +167,7 @@ func TestInstallReleaseVerifiesAndReplacesExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o755 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Fatalf("installed permissions = %o, want 755", info.Mode().Perm())
 	}
 	assertNoUpdateArtifacts(t, filepath.Dir(target))
@@ -211,7 +211,7 @@ func TestInstallReleaseRollsBackWhenVerificationFails(t *testing.T) {
 	if statErr != nil {
 		t.Fatal(statErr)
 	}
-	if info.Mode().Perm() != 0o750 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o750 {
 		t.Fatalf("restored permissions = %o, want 750", info.Mode().Perm())
 	}
 	assertNoUpdateArtifacts(t, dir)

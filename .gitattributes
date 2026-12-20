@@ -1,0 +1,6 @@
+# Check out text files with LF endings on every platform so gofmt and scripts are consistent.
+* text=auto eol=lf
+
+# Keep binary assets untouched.
+*.gif binary
+*.gz binary

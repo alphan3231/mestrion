@@ -141,6 +141,7 @@ func TestCommandNameUsesInvokedBinary(t *testing.T) {
 func TestBackupAndRestoreWithAgeRecipient(t *testing.T) {
 	home, destination := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	config := filepath.Join(home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
 		t.Fatal(err)
@@ -194,6 +195,7 @@ func TestBackupAndRestoreWithAgeRecipient(t *testing.T) {
 func TestBackupAndRestoreWithPostQuantumAgeRecipient(t *testing.T) {
 	home, destination := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	config := filepath.Join(home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
 		t.Fatal(err)
@@ -232,7 +234,9 @@ func TestEncryptFlagExplainsTerminalRequirement(t *testing.T) {
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		t.Skip("interactive terminal cannot be safely prompted in a unit test")
 	}
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	err := Run(context.Background(), []string{"backup", "--encrypt", "-o", filepath.Join(t.TempDir(), "backup.age")}, &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "terminal") {
 		t.Fatalf("non-interactive --encrypt error = %v", err)
@@ -267,6 +271,7 @@ func TestBackupListPrintsManifestAndEntries(t *testing.T) {
 func TestBackupWarnsWhenIncludingAuth(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("MESTRION_LANG", "en")
 	var stdout, stderr bytes.Buffer
 	archive := filepath.Join(home, "auth-backup.tar.gz")
