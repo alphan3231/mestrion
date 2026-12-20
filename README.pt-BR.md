@@ -41,10 +41,11 @@ O Mestrion controla os agentes pelos adaptadores ACP. Instale os requisitos dos 
 
 Execute `mestrion doctor` para ver quais adaptadores estão instalados e o que falta. `mestrion setup` (ou `mestrion doctor --fix`) oferece executar os comandos de instalação que faltam após confirmação; use `--yes` para confirmar sem perguntar. Opcional: instale o CLI `sqlite3` para snapshots online consistentes dos bancos do OpenCode e do Codex durante o backup.
 
-Guias por agente explicam caminhos arquivados, autenticação e limitações conhecidas: [Claude Code](docs/agents/claude.md), [Codex](docs/agents/codex.md), [Gemini/Antigravity](docs/agents/gemini.md), [OpenCode](docs/agents/opencode.md) e [GitHub Copilot](docs/agents/copilot.md). Consulte [solução de problemas](docs/troubleshooting.md) para falhas de inicialização, restauração e atualização.
+Guias por agente explicam caminhos arquivados, autenticação e limitações conhecidas: [Claude Code](docs/agents/claude.md), [Codex](docs/agents/codex.md), [Gemini/Antigravity](docs/agents/gemini.md), [OpenCode](docs/agents/opencode.md) e [GitHub Copilot](docs/agents/copilot.md). Consulte [solução de problemas](docs/troubleshooting.pt-BR.md) para falhas de inicialização, restauração e atualização; veja também o [guia em inglês](docs/troubleshooting.md).
 
 Restaure somente alguns agentes com `mestrion restore --agents claude,codex <arquivo>`; as skills compartilhadas são incluídas automaticamente. Sem `--agents`, a restauração continua incluindo todo o conteúdo do arquivo. Execute `mestrion verify <arquivo>` para validar estrutura, totais do manifesto e hashes SHA-256 por arquivo sem extrair.
 
+Para adicionar outro agente compatível com ACP, defina um perfil em `~/.config/mestrion/agents.yaml`. Consulte o [guia de agentes personalizados](docs/custom-agents.pt-BR.md).
 ![Demo automática de backup e restauração](docs/media/demo-backup.gif)
 
 ## O que o Mestrion faz

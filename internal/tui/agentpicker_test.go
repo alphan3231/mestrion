@@ -28,16 +28,36 @@ func TestFakeACPAgentProcess(t *testing.T) {
 }
 
 func TestAgentCommandsExposeAliases(t *testing.T) {
-	m := &Model{}
-	if !m.isLocal("agent") || !m.isLocal("agente") {
-		t.Fatal("agent slash command aliases are missing")
+	tests := []struct {
+		name       string
+		locale     string
+		suggestion string
+	}{
+		{name: "English", locale: "en", suggestion: "agent"},
+		{name: "Brazilian Portuguese", locale: "pt-BR", suggestion: "agente"},
 	}
-	found := map[string]bool{}
-	for _, command := range m.localCommands() {
-		found[command.Name] = true
-	}
-	if !found["agent"] || !found["agente"] {
-		t.Fatalf("local slash aliases = %v", found)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setTUILanguage(t, tt.locale)
+			m := &Model{}
+			if !m.isLocal("agent") || !m.isLocal("agente") {
+				t.Fatal("agent slash command aliases are missing")
+			}
+			found := map[string]bool{}
+			for _, command := range m.localCommands() {
+				found[command.Name] = true
+			}
+			if !found[tt.suggestion] {
+				t.Fatalf("localized slash commands = %v; missing %q", found, tt.suggestion)
+			}
+			alternate := "agente"
+			if tt.locale == "pt-BR" {
+				alternate = "agent"
+			}
+			if found[alternate] {
+				t.Fatalf("localized slash commands unexpectedly include %q", alternate)
+			}
+		})
 	}
 }
 
@@ -57,6 +77,26 @@ func TestAgentSlashAcceptsShortCode(t *testing.T) {
 	}
 	if m.overlay != overlayAgentConfirm || m.agents.selected.ID != "codex" {
 		t.Fatalf("selected agent = %q, overlay = %v", m.agents.selected.ID, m.overlay)
+	}
+}
+
+func TestAgentSlashAcceptsCustomProfile(t *testing.T) {
+	custom := agent.Profile{ID: "local-agent", Name: "Local Agent", Bin: os.Args[0], Custom: true}
+	m := New(agent.Claude(), nil, Options{CustomProfiles: []agent.Profile{custom}}, nil, nil)
+	if _, ok := m.runLocalCommand("/agent local-agent"); !ok {
+		t.Fatal("custom /agent command was not handled locally")
+	}
+	if m.overlay != overlayAgentConfirm || m.agents.selected.ID != custom.ID {
+		t.Fatalf("selected agent = %q, overlay = %v", m.agents.selected.ID, m.overlay)
+	}
+}
+
+func TestAgentPickerIncludesCustomProfiles(t *testing.T) {
+	custom := agent.Profile{ID: "local-agent", Name: "Local Agent", Bin: "local-agent-acp", Custom: true}
+	m := New(agent.Claude(), nil, Options{CustomProfiles: []agent.Profile{custom}}, nil, nil)
+	m.openAgentPicker(false)
+	if got := m.agents.profiles[len(m.agents.profiles)-1].ID; got != custom.ID {
+		t.Fatalf("last picker profile = %q, want %q", got, custom.ID)
 	}
 }
 

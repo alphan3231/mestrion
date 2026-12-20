@@ -124,7 +124,11 @@ func runDoctorCommand(ctx context.Context, name string, args []string, stdin io.
 	if err != nil {
 		return fmt.Errorf(i18n.T("home directory: %w", "diretório home: %w"), err)
 	}
-	report, err := diagnose(home, checkACP, acpTimeout)
+	customProfiles, err := agent.LoadCustomProfiles(home)
+	if err != nil {
+		return err
+	}
+	report, err := diagnose(home, customProfiles, checkACP, acpTimeout)
 	if err != nil {
 		return err
 	}
@@ -139,10 +143,10 @@ func runDoctorCommand(ctx context.Context, name string, args []string, stdin io.
 	if !fix {
 		return nil
 	}
-	return fixMissingAdapters(ctx, report, yes, stdin, stderr)
+	return fixMissingAdapters(ctx, report, customProfiles, yes, stdin, stderr)
 }
 
-func fixMissingAdapters(ctx context.Context, report doctorReport, assumeYes bool, stdin io.Reader, stderr io.Writer) error {
+func fixMissingAdapters(ctx context.Context, report doctorReport, customProfiles []agent.Profile, assumeYes bool, stdin io.Reader, stderr io.Writer) error {
 	reader := bufio.NewReader(stdin)
 	var failures []error
 	installed := 0
@@ -150,12 +154,16 @@ func fixMissingAdapters(ctx context.Context, report doctorReport, assumeYes bool
 		if item.Installed {
 			continue
 		}
-		profile, ok := agent.Lookup(item.ID)
+		profile, ok := agent.LookupWith(item.ID, customProfiles)
 		if !ok {
 			continue
 		}
 		if item.InstallCommand == "" {
-			if _, err := fmt.Fprintln(stderr, i18n.F("%s has no automatic installer; see %s", "%s não tem instalador automático; consulte %s", item.Name, item.DocsURL)); err != nil {
+			message := i18n.F("%s has no automatic installer.", "%s não tem instalador automático.", item.Name)
+			if item.DocsURL != "" {
+				message += " " + i18n.F("See %s.", "Consulte %s.", item.DocsURL)
+			}
+			if _, err := fmt.Fprintln(stderr, message); err != nil {
 				return fmt.Errorf(i18n.T("write setup guidance: %w", "gravar orientação de instalação: %w"), err)
 			}
 			continue
@@ -212,7 +220,7 @@ func confirmAdapterInstall(reader *bufio.Reader, out io.Writer, name, command st
 	return answer == "y" || answer == "yes" || answer == "s" || answer == "sim", nil
 }
 
-func diagnose(home string, checkACP bool, acpTimeout time.Duration) (report doctorReport, retErr error) {
+func diagnose(home string, customProfiles []agent.Profile, checkACP bool, acpTimeout time.Duration) (report doctorReport, retErr error) {
 	_, sqliteErr := exec.LookPath("sqlite3")
 	report.SQLite3 = sqliteErr == nil
 
@@ -226,7 +234,7 @@ func diagnose(home string, checkACP bool, acpTimeout time.Duration) (report doct
 		}
 	}()
 
-	for _, profile := range agent.All() {
+	for _, profile := range agent.AllWith(customProfiles) {
 		installed := profile.Installed()
 		item := doctorAgent{
 			ID:        profile.ID,
