@@ -7,6 +7,53 @@ import (
 	"github.com/winstonajr/mestrion/internal/agent"
 )
 
+func TestCollectEventBatchCoalescesUpdates(t *testing.T) {
+	ch := make(chan acp.Event, 2)
+	first := acp.UpdateEvent{Update: acp.SessionUpdate{Kind: "agent_message_chunk"}}
+	ch <- acp.UpdateEvent{Update: acp.SessionUpdate{Kind: "agent_message_chunk"}}
+	ch <- acp.UpdateEvent{Update: acp.SessionUpdate{Kind: "agent_message_chunk"}}
+	close(ch)
+
+	events := collectEventBatch(ch, first)
+
+	if len(events) != 3 {
+		t.Fatalf("batched events = %d, want 3", len(events))
+	}
+}
+
+func TestCollectEventBatchDoesNotDelayPermissionEvents(t *testing.T) {
+	ch := make(chan acp.Event, 2)
+	permission := acp.PermissionEvent{}
+	ch <- permission
+	ch <- acp.UpdateEvent{}
+
+	events := collectEventBatch(ch, acp.UpdateEvent{})
+
+	if len(events) != 2 {
+		t.Fatalf("batched events = %d, want updates then permission", len(events))
+	}
+	if _, ok := events[1].(acp.PermissionEvent); !ok {
+		t.Fatalf("last batched event = %T, want permission event", events[1])
+	}
+	if len(ch) != 1 {
+		t.Fatalf("events after permission = %d, want 1 queued update", len(ch))
+	}
+}
+
+func TestCollectEventBatchReturnsUrgentFirstEventImmediately(t *testing.T) {
+	ch := make(chan acp.Event, 1)
+	ch <- acp.UpdateEvent{}
+
+	events := collectEventBatch(ch, acp.PermissionEvent{})
+
+	if len(events) != 1 {
+		t.Fatalf("batched events = %d, want only the permission event", len(events))
+	}
+	if len(ch) != 1 {
+		t.Fatalf("queued events = %d, want update untouched", len(ch))
+	}
+}
+
 var testModels = []acp.Model{
 	{ModelID: "gemini-4-neon-high", Name: "Gemini 4 Neon (High)"},
 	{ModelID: "gemini-4-neon-xhigh", Name: "Gemini 4 Neon (XHigh)"},
