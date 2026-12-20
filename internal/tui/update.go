@@ -16,11 +16,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
 		return m, nil
-	case eventMsg:
+	case eventBatchMsg:
 		if msg.client != m.client {
 			return m, nil
 		}
-		m.handleEvent(msg.ev)
+		for _, ev := range msg.events {
+			m.handleEvent(ev)
+		}
+		m.refresh()
 		return m, m.waitEvent()
 	case eventsClosed:
 		if msg.client != m.client {
@@ -117,7 +120,6 @@ func (m *Model) handleEvent(ev acp.Event) {
 		}
 		m.tr.error(text)
 	}
-	m.refresh()
 }
 
 // autoApprove answers a permission request without asking, used when the user
