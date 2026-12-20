@@ -78,6 +78,73 @@ func readTar(t *testing.T, archive string) (Manifest, map[string]string) {
 	return m, files
 }
 
+func TestRestoreDryRunAccountingAndConflicts(t *testing.T) {
+	home := t.TempDir()
+	settings := `{"model":"sonnet"}`
+	history := "{\"type\":\"user\"}\n"
+	writeFile(t, filepath.Join(home, ".claude/settings.json"), settings)
+	writeFile(t, filepath.Join(home, ".claude/projects/demo/session.jsonl"), history)
+
+	linkCreated := false
+	if err := os.Symlink("settings.json", filepath.Join(home, ".claude/settings-link")); err != nil {
+		t.Logf("symlink accounting assertion skipped: %v", err)
+	} else {
+		linkCreated = true
+	}
+
+	archive := filepath.Join(t.TempDir(), "dry-run.tar.gz")
+	created, err := Create(Options{
+		Home: home, Agents: []agent.Profile{agent.Claude()}, Output: archive,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "empty-home")
+	dry, err := Restore(RestoreOptions{Archive: archive, Home: dest, DryRun: true})
+	if err != nil {
+		t.Fatalf("dry-run restore: %v", err)
+	}
+	if dry.Files != 2 {
+		t.Errorf("dry-run files = %d, want 2", dry.Files)
+	}
+	wantBytes := int64(len(settings) + len(history))
+	if dry.Bytes != wantBytes {
+		t.Errorf("dry-run bytes = %d, want %d", dry.Bytes, wantBytes)
+	}
+	if linkCreated && dry.Symlinks != 1 {
+		t.Errorf("dry-run symlinks = %d, want 1", dry.Symlinks)
+	}
+	wantManifestFiles := 2
+	if linkCreated {
+		wantManifestFiles++
+	}
+	if created.Manifest.Files != wantManifestFiles || dry.Manifest.Files != wantManifestFiles {
+		t.Errorf("manifest files = %d (dry-run %d), want %d",
+			created.Manifest.Files, dry.Manifest.Files, wantManifestFiles)
+	}
+	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry run created destination: %v", err)
+	}
+
+	conflictDest := t.TempDir()
+	settingsPath := filepath.Join(conflictDest, ".claude/settings.json")
+	writeFile(t, settingsPath, "keep existing")
+	conflict, err := Restore(RestoreOptions{Archive: archive, Home: conflictDest, DryRun: true})
+	if err == nil {
+		t.Fatal("dry-run restore over an existing file should report a conflict")
+	}
+	if len(conflict.Conflicts) != 1 || conflict.Conflicts[0] != ".claude/settings.json" {
+		t.Errorf("dry-run conflicts = %v, want [.claude/settings.json]", conflict.Conflicts)
+	}
+	if got, err := os.ReadFile(settingsPath); err != nil || string(got) != "keep existing" {
+		t.Errorf("dry run changed existing file: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(conflictDest, ".claude/projects/demo/session.jsonl")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry run restored a non-conflicting file: %v", err)
+	}
+}
+
 func manifestAgentIDs(manifest Manifest) []string {
 	ids := make([]string, 0, len(manifest.Agents))
 	for _, entry := range manifest.Agents {
