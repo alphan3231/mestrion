@@ -61,7 +61,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tr.info(trf("Automatic update check failed: %v", "Falha ao verificar atualizações automaticamente: %v", msg.err))
 			m.refresh()
 		} else if msg.latest != "" {
-			m.flash(trf("Mestrion %s is available; run `mestrion update` for installer instructions.", "Mestrion %s está disponível; execute `mestrion update` para ver como instalar.", msg.latest))
+			m.flash(trf("Mestrion %s was installed automatically; restart to use it.", "Mestrion %s foi instalado automaticamente; reinicie para usá-lo.", msg.latest))
 		}
 		return m, nil
 	case opErrMsg:
@@ -266,6 +266,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case "enter":
+		if len(m.sugg) > 0 {
+			m.completeSuggestion()
+			return m, nil
+		}
 		return m, m.submit()
 	}
 
