@@ -45,6 +45,7 @@ Per-agent guides cover archived paths, authentication, and known limitations: [C
 
 Restore only selected agents with `mestrion restore --agents claude,codex <archive>`; shared skills are included automatically. Without `--agents`, restore continues to include everything in the archive. Run `mestrion verify <archive>` to validate structure, manifest totals, and per-file SHA-256 hashes without extracting.
 
+To add another ACP-compatible agent, define a custom profile in `~/.config/mestrion/agents.yaml`. See the [custom agent guide](docs/custom-agents.md).
 ![Automated backup and restore demo](docs/media/demo-backup.gif)
 
 ## What it does
