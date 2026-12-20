@@ -983,3 +983,56 @@ func TestRestoreCompatibilityWithV061Archive(t *testing.T) {
 		t.Fatalf("force restore settings = %q, %v", got, err)
 	}
 }
+
+func TestCreateExcludesSkippedPathsAndKeepsStateCounts(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".copilot/config.json"), `{"theme":"dark"}`)
+	writeFile(t, filepath.Join(home, ".copilot/session-state/cb0ee2f6/events.jsonl"), `{"type":"user"}`+"\n")
+	writeFile(t, filepath.Join(home, ".copilot/session-state/.session-operation-locks/cb0ee2f6.lock"), "lock")
+	writeFile(t, filepath.Join(home, ".copilot/logs/cli.log"), "noise")
+	writeFile(t, filepath.Join(home, ".copilot/logs/nested/debug.log"), "noise")
+	profile := agent.Profile{
+		ID:   "copilot",
+		Name: "Copilot",
+		BackupEntries: []agent.BackupEntry{
+			{Path: ".copilot", Skip: []string{"logs", "session-state/.session-operation-locks"}},
+		},
+	}
+	archive := filepath.Join(t.TempDir(), "exclusion.tar.gz")
+	res, err := Create(Options{
+		Home:   home,
+		Agents: []agent.Profile{profile},
+		Output: archive,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	manifest, files := readTar(t, archive)
+
+	for _, banned := range []string{
+		"files/.copilot/logs/cli.log",
+		"files/.copilot/logs/nested/debug.log",
+		"files/.copilot/session-state/.session-operation-locks/cb0ee2f6.lock",
+	} {
+		if _, ok := files[banned]; ok {
+			t.Errorf("excluded path %s was archived", banned)
+		}
+	}
+	for _, kept := range []string{
+		"files/.copilot/config.json",
+		"files/.copilot/session-state/cb0ee2f6/events.jsonl",
+	} {
+		if _, ok := files[kept]; !ok {
+			t.Errorf("retained path %s missing from archive", kept)
+		}
+	}
+	if len(files) != 2 {
+		t.Errorf("archive holds %d files, want 2: %v", len(files), files)
+	}
+	if manifest.Files != 2 || res.Manifest.Files != 2 {
+		t.Errorf("manifest files = %d (result %d), want 2", manifest.Files, res.Manifest.Files)
+	}
+	if len(manifest.Agents) != 1 || manifest.Agents[0].ID != "copilot" || manifest.Agents[0].Files != 2 {
+		t.Errorf("manifest agents = %+v, want one copilot entry with 2 files", manifest.Agents)
+	}
+}
