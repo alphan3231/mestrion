@@ -36,7 +36,7 @@ func TestUpdateCheckNoticeAndError(t *testing.T) {
 	})
 	m := New(agent.Profile{}, nil, Options{Theme: defaultThemeID}, nil, nil)
 	m.Update(updateCheckMsg{latest: "v9.8.7"})
-	if !strings.Contains(m.notice, "v9.8.7") || !strings.Contains(m.notice, "mestrion update") {
+	if !strings.Contains(m.notice, "v9.8.7") || !strings.Contains(m.notice, "installed automatically") {
 		t.Fatalf("update notice = %q", m.notice)
 	}
 

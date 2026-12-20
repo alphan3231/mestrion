@@ -2,34 +2,14 @@ package cli
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/winstonajr/mestrion/internal/i18n"
+	"github.com/winstonajr/mestrion/internal/version"
 )
-
-func TestLatestReleaseEndpointIsDecoded(t *testing.T) {
-	setUpdateTestLanguage(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			t.Errorf("method = %s, want GET", r.Method)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"tag_name":"v9.8.7"}`))
-	}))
-	defer server.Close()
-
-	tag, err := fetchLatestRelease(context.Background(), server.Client(), server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tag != "v9.8.7" {
-		t.Fatalf("latest release = %q, want v9.8.7", tag)
-	}
-}
 
 func TestUpdateHelpDoesNotContactGitHub(t *testing.T) {
 	setUpdateTestLanguage(t)
@@ -40,7 +20,7 @@ func TestUpdateHelpDoesNotContactGitHub(t *testing.T) {
 	if err := runUpdate(context.Background(), []string{"-h"}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errOut.String(), "checksum-verifying installers") {
+	if !strings.Contains(errOut.String(), "installs the latest GitHub release") {
 		t.Fatalf("update help = %q", errOut.String())
 	}
 	if !strings.Contains(errOut.String(), "Usage: msn update") {
@@ -48,30 +28,43 @@ func TestUpdateHelpDoesNotContactGitHub(t *testing.T) {
 	}
 }
 
-func TestLatestReleaseRejectsBadResponses(t *testing.T) {
+func TestRunUpdateReportsInstalledVersion(t *testing.T) {
 	setUpdateTestLanguage(t)
-	tests := []struct {
-		name       string
-		status     int
-		body       string
-		wantErrSub string
-	}{
-		{"http error", http.StatusServiceUnavailable, "down", "HTTP 503"},
-		{"invalid JSON", http.StatusOK, "{", "decode"},
-		{"missing tag", http.StatusOK, `{}`, "empty release tag"},
+	var out, errOut strings.Builder
+	install := func(context.Context) (string, error) {
+		return "v9.8.7", nil
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte(tc.body))
-			}))
-			defer server.Close()
-			_, err := fetchLatestRelease(context.Background(), server.Client(), server.URL)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-				t.Fatalf("fetchLatestRelease() error = %v, want substring %q", err, tc.wantErrSub)
-			}
-		})
+	if err := runUpdateWith(context.Background(), nil, &out, &errOut, install); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "v9.8.7") || !strings.Contains(out.String(), "Restart the app") {
+		t.Fatalf("update output = %q", out.String())
+	}
+}
+
+func TestRunUpdateReportsCurrentVersion(t *testing.T) {
+	setUpdateTestLanguage(t)
+	var out, errOut strings.Builder
+	install := func(context.Context) (string, error) {
+		return "", nil
+	}
+	if err := runUpdateWith(context.Background(), nil, &out, &errOut, install); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "is up to date") {
+		t.Fatalf("update output = %q", out.String())
+	}
+}
+
+func TestRunUpdateReturnsInstallError(t *testing.T) {
+	setUpdateTestLanguage(t)
+	var out, errOut strings.Builder
+	wantErr := errors.New("permission denied")
+	install := func(context.Context) (string, error) {
+		return "", wantErr
+	}
+	if err := runUpdateWith(context.Background(), nil, &out, &errOut, install); !errors.Is(err, wantErr) {
+		t.Fatalf("runUpdateWith() error = %v, want %v", err, wantErr)
 	}
 }
 
@@ -115,6 +108,42 @@ func TestAutomaticUpdateCheckCanBeDisabled(t *testing.T) {
 	t.Setenv("MESTRION_NO_UPDATE", "0")
 	if check := automaticUpdateCheck(); check == nil {
 		t.Fatal("automatic update check should be enabled")
+	}
+}
+
+func TestAutomaticUpdateCheckSkipsNonReleaseBuilds(t *testing.T) {
+	setUpdateTestLanguage(t)
+	originalVersion := version.Version
+	version.Version = "v0.5.0-1-gabcdef0"
+	t.Cleanup(func() { version.Version = originalVersion })
+
+	check := automaticUpdateCheck()
+	if check == nil {
+		t.Fatal("automaticUpdateCheck() = nil, want callback")
+	}
+	latest, err := check(context.Background())
+	if err != nil || latest != "" {
+		t.Fatalf("check() = %q, %v; want empty version and no error", latest, err)
+	}
+}
+
+func TestIsStableReleaseVersion(t *testing.T) {
+	tests := []struct {
+		name    string
+		version string
+		want    bool
+	}{
+		{name: "stable tag", version: "v1.2.3", want: true},
+		{name: "development build", version: "v1.2.3-1-gabcdef0"},
+		{name: "prerelease", version: "v1.2.3-rc.1"},
+		{name: "invalid", version: "dev"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isStableReleaseVersion(tt.version); got != tt.want {
+				t.Fatalf("isStableReleaseVersion(%q) = %t, want %t", tt.version, got, tt.want)
+			}
+		})
 	}
 }
 
