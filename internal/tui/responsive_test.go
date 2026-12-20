@@ -92,6 +92,33 @@ func TestViewsFitCommonTerminalSizes(t *testing.T) {
 	}
 }
 
+func TestContentWidthKeepsSideGutters(t *testing.T) {
+	tests := []struct {
+		name        string
+		width       int
+		wantContent int
+		wantGutter  int
+	}{
+		{name: "tiny", width: 20, wantContent: 20, wantGutter: 0},
+		{name: "narrow", width: 24, wantContent: 22, wantGutter: 1},
+		{name: "compact", width: 40, wantContent: 36, wantGutter: 2},
+		{name: "medium", width: 80, wantContent: 76, wantGutter: 2},
+		{name: "max content", width: 100, wantContent: 96, wantGutter: 2},
+		{name: "wide", width: 120, wantContent: 100, wantGutter: 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &Model{width: tt.width}
+			if got := m.contentWidth(); got != tt.wantContent {
+				t.Fatalf("contentWidth() = %d, want %d", got, tt.wantContent)
+			}
+			if got := (tt.width - m.contentWidth()) / 2; got != tt.wantGutter {
+				t.Fatalf("side gutter = %d, want %d", got, tt.wantGutter)
+			}
+		})
+	}
+}
+
 func assertViewFits(t *testing.T, m *Model, width, height int) {
 	t.Helper()
 	lines := strings.Split(m.View(), "\n")
