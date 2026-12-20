@@ -23,7 +23,7 @@ make lint
 
 Pull requests to `develop` and `main` run the required fast Linux checks (formatting, vet, race tests with coverage, lint, vulnerability scan, backup compatibility, and the Windows installer smoke test). A separate `Test (<os>)` matrix also runs `gofmt`, `go vet`, and the full `go test ./...` suite on `ubuntu-latest`, `macos-latest`, and `windows-latest`; `-race` runs on Linux and macOS, while Windows runs without the race detector.
 
-Tests that need a feature unavailable on a platform call `t.Skip` with the reason (for example, the `install.sh` integration test is Linux-only, some updater fixtures require a Unix shell, and symlink tests skip when the runner cannot create symlinks). To reproduce a matrix failure, run the same command on the named operating system or inspect the failing step, which includes the package and test name. Keep platform-specific paths using `t.TempDir()` and `filepath` so the suite stays portable.
+Tests that need a feature unavailable on a platform call `t.Skip` with the reason (for example, the `install.sh` integration test is Linux-only, some updater fixtures require a Unix shell, and symlink tests skip when the runner cannot create symlinks). To reproduce a matrix failure, run the same command on the named operating system or inspect the failing step, which includes the package and test name. Keep platform-specific paths using `t.TempDir()` and `filepath` so the suite stays portable. `.gitattributes` checks out text files with LF endings on every platform so `gofmt` does not report CRLF differences on Windows.
 
 ## Architecture
 
