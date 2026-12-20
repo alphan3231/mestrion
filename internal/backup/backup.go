@@ -374,7 +374,7 @@ func buildPlan(home string, opts Options, tmpDir string) ([]*owner, []planItem, 
 					relEntrySlash = ""
 				}
 
-				if skipTransient(d.Name()) || hasPrefix(relEntrySlash, skips) || skipCompanion[relSlash] {
+				if skipTransient(d.Name()) || (entry.SQLite && isSQLiteCompanion(d.Name())) || hasPrefix(relEntrySlash, skips) || skipCompanion[relSlash] {
 					if d.IsDir() {
 						return fs.SkipDir
 					}
@@ -471,6 +471,16 @@ func isSQLiteFile(name string) bool {
 	return false
 }
 
+func isSQLiteCompanion(name string) bool {
+	lower := strings.ToLower(name)
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if strings.HasSuffix(lower, suffix) {
+			return isSQLiteFile(strings.TrimSuffix(lower, suffix))
+		}
+	}
+	return false
+}
+
 func skipTransient(name string) bool {
 	return name == ".DS_Store" || strings.HasSuffix(name, ".lock") || strings.HasPrefix(name, "inuse.")
 }
@@ -490,7 +500,7 @@ func normalizeLink(home, absLink string) (link string, ok bool, warning string) 
 		return "", false, i18n.F("%s: read symlink: %v", "%s: ler symlink: %v", absLink, err)
 	}
 	absTarget := target
-	if !filepath.IsAbs(absTarget) {
+	if !rootedLinkTarget(target) {
 		absTarget = filepath.Join(filepath.Dir(absLink), target)
 	}
 	absTarget = filepath.Clean(absTarget)
@@ -504,6 +514,16 @@ func normalizeLink(home, absLink string) (link string, ok bool, warning string) 
 		return "", false, i18n.F("%s: symlink: %v", "%s: symlink: %v", absLink, err)
 	}
 	return filepath.ToSlash(relTarget), true, ""
+}
+
+func rootedLinkTarget(target string) bool {
+	if target == "" {
+		return false
+	}
+	if os.IsPathSeparator(target[0]) || filepath.IsAbs(target) {
+		return true
+	}
+	return os.PathSeparator == '\\' && hasWindowsVolumePrefix(target)
 }
 
 func snapshotSQLite(sqliteBin, src, tmpDir string, scrubAuth bool) (string, int64, error) {

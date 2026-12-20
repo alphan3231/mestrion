@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,7 @@ func runFakeACPAgent(mode string) {
 func TestDoctorJSONReportsReadinessWithoutSecrets(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("MESTRION_LANG", "en")
 	path := filepath.Join(home, ".claude", ".credentials.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -69,7 +71,11 @@ func TestDoctorJSONReportsReadinessWithoutSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	binDir := t.TempDir()
-	copilot := filepath.Join(binDir, agent.Copilot().Bin)
+	copilotBin := agent.Copilot().Bin
+	if runtime.GOOS == "windows" {
+		copilotBin += ".exe"
+	}
+	copilot := filepath.Join(binDir, copilotBin)
 	if err := os.WriteFile(copilot, []byte("#!/bin/sh\nprintf 'Copilot CLI 1.2.3\\n'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +108,7 @@ func TestDoctorJSONReportsReadinessWithoutSecrets(t *testing.T) {
 			}
 		case "copilot":
 			copilotFound = true
-			if !item.Installed || item.Version != "Copilot CLI 1.2.3" {
+			if !item.Installed || (runtime.GOOS != "windows" && item.Version != "Copilot CLI 1.2.3") {
 				t.Errorf("Copilot diagnostics incorrect: %+v", item)
 			}
 		}
@@ -165,7 +171,11 @@ func TestDoctorFixSkipsInstalledAdapters(t *testing.T) {
 	binDir := t.TempDir()
 	for _, profile := range agent.All() {
 		script := "#!/bin/sh\nprintf 'test 1.0.0\\n'\n"
-		if err := os.WriteFile(filepath.Join(binDir, profile.Bin), []byte(script), 0o755); err != nil {
+		name := profile.Bin
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

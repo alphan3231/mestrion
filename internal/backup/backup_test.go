@@ -135,6 +135,7 @@ func buildFakeHome(t *testing.T) string {
 	sqlite, err := exec.LookPath("sqlite3")
 	if err != nil {
 		writeFile(t, filepath.Join(home, ".codex/state_1.sqlite"), "fake-sqlite")
+		writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db"), "fake-sqlite")
 		return home
 	}
 	writeFile(t, filepath.Join(home, ".codex/state_1.sqlite-wal"), "wal-noise")
@@ -315,7 +316,7 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 		}
 	}
 	link, err := os.Readlink(filepath.Join(dest, ".copilot/skills/eng"))
-	if err != nil || link != "../../.gemini/config/skills/eng" {
+	if err != nil || filepath.ToSlash(link) != "../../.gemini/config/skills/eng" {
 		t.Errorf("restored symlink = %q, %v", link, err)
 	}
 	for name, expected := range files {
@@ -323,7 +324,7 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 		dst := filepath.Join(dest, filepath.FromSlash(rel))
 		if strings.HasPrefix(expected, "->") {
 			got, err := os.Readlink(dst)
-			if err != nil || got != strings.TrimPrefix(expected, "->") {
+			if err != nil || filepath.ToSlash(got) != strings.TrimPrefix(expected, "->") {
 				t.Errorf("restored symlink %s = %q, %v; want %q", rel, got, err, strings.TrimPrefix(expected, "->"))
 			}
 			continue
@@ -344,6 +345,30 @@ func TestCreateAndRestoreRoundTrip(t *testing.T) {
 	}
 	if _, err := Restore(RestoreOptions{Archive: archive, Home: dest, Force: true}); err != nil {
 		t.Errorf("force restore: %v", err)
+	}
+}
+
+func TestBackupSkipsSQLiteCompanionsWithoutSnapshotTool(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db"), "db")
+	writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db-wal"), "wal")
+	writeFile(t, filepath.Join(home, ".local/share/opencode/opencode.db-shm"), "shm")
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	if _, err := Create(Options{Home: home, Agents: []agent.Profile{agent.OpenCode()}, Output: archive}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	_, files := readTar(t, archive)
+	if _, ok := files["files/.local/share/opencode/opencode.db"]; !ok {
+		t.Error("archive missing opencode.db")
+	}
+	for _, banned := range []string{
+		"files/.local/share/opencode/opencode.db-wal",
+		"files/.local/share/opencode/opencode.db-shm",
+	} {
+		if _, ok := files[banned]; ok {
+			t.Errorf("archive should not contain %s", banned)
+		}
 	}
 }
 
