@@ -22,7 +22,15 @@ func (m *Model) inputColor() lipgloss.AdaptiveColor {
 }
 
 func (m *Model) contentWidth() int {
-	return min(max(m.width, 1), 100)
+	width := max(m.width, 1)
+	gutter := 0
+	switch {
+	case width >= 40:
+		gutter = 2
+	case width >= 24:
+		gutter = 1
+	}
+	return min(max(width-2*gutter, 1), 100)
 }
 
 func (m *Model) compactLayout() bool {
