@@ -266,6 +266,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case "enter":
+		if len(m.sugg) > 0 {
+			m.completeSuggestion()
+			return m, nil
+		}
 		return m, m.submit()
 	}
 
