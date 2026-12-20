@@ -190,6 +190,49 @@ func TestBackupAndRestoreWithAgeRecipient(t *testing.T) {
 	if !strings.Contains(output.String(), "claude") || strings.Contains(output.String(), "codex") {
 		t.Fatalf("selective restore output includes unexpected agents: %q", output.String())
 	}
+	output.Reset()
+	if err := Run(context.Background(), []string{"verify", "--identity", identityFile, archive}, &output, &bytes.Buffer{}); err != nil {
+		t.Fatalf("verify encrypted archive: %v", err)
+	}
+	if !strings.Contains(output.String(), "OK") {
+		t.Fatalf("verify output = %q", output.String())
+	}
+}
+
+func TestVerifyCommandReportsOKAndCorruption(t *testing.T) {
+	t.Setenv("MESTRION_LANG", "en")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	config := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(`{"model":"demo"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
+	if err := Run(context.Background(), []string{"backup", "--agents=claude", "-o", archive}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("backup command: %v", err)
+	}
+	var output bytes.Buffer
+	if err := Run(context.Background(), []string{"verify", archive}, &output, &bytes.Buffer{}); err != nil {
+		t.Fatalf("verify command: %v", err)
+	}
+	if !strings.Contains(output.String(), "OK") || !strings.Contains(output.String(), ".tar.gz") {
+		t.Fatalf("verify output = %q", output.String())
+	}
+	data, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, data[:len(data)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = Run(context.Background(), []string{"verify", archive}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "corrupt") || !strings.Contains(err.Error(), archive) {
+		t.Fatalf("corrupt verify error = %v", err)
+	}
 }
 
 func TestBackupAndRestoreWithPostQuantumAgeRecipient(t *testing.T) {

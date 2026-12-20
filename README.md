@@ -43,7 +43,7 @@ Run `mestrion doctor` to see which adapters are installed and what is missing. `
 
 Per-agent guides cover archived paths, authentication, and known limitations: [Claude Code](docs/agents/claude.md), [Codex](docs/agents/codex.md), [Gemini/Antigravity](docs/agents/gemini.md), [OpenCode](docs/agents/opencode.md), and [GitHub Copilot](docs/agents/copilot.md). See [troubleshooting](docs/troubleshooting.md) for launch, restore, and update failures.
 
-Restore only selected agents with `mestrion restore --agents claude,codex <archive>`; shared skills are included automatically. Without `--agents`, restore continues to include everything in the archive.
+Restore only selected agents with `mestrion restore --agents claude,codex <archive>`; shared skills are included automatically. Without `--agents`, restore continues to include everything in the archive. Run `mestrion verify <archive>` to validate structure, manifest totals, and per-file SHA-256 hashes without extracting.
 
 ![Automated backup and restore demo](docs/media/demo-backup.gif)
 
@@ -82,6 +82,7 @@ Demo sources and generated GIFs live in [`docs/media/`](docs/media/).
 |---|---|---|
 | Backup | `msn bk` | `mestrion backup` |
 | Restore | `msn rs <archive>` | `mestrion restore <archive>` |
+| Verify archive | `msn verify <archive>` | `mestrion verify <archive>` |
 | Agent diagnostics | `msn doctor --acp` | `mestrion doctor --acp` |
 | Claude Code | `msn cc` | `mestrion --agent claude` |
 | Codex | `msn cx` | `mestrion --agent codex` |

@@ -43,7 +43,7 @@ Execute `mestrion doctor` para ver quais adaptadores estão instalados e o que f
 
 Guias por agente explicam caminhos arquivados, autenticação e limitações conhecidas: [Claude Code](docs/agents/claude.md), [Codex](docs/agents/codex.md), [Gemini/Antigravity](docs/agents/gemini.md), [OpenCode](docs/agents/opencode.md) e [GitHub Copilot](docs/agents/copilot.md). Consulte [solução de problemas](docs/troubleshooting.md) para falhas de inicialização, restauração e atualização.
 
-Restaure somente alguns agentes com `mestrion restore --agents claude,codex <arquivo>`; as skills compartilhadas são incluídas automaticamente. Sem `--agents`, a restauração continua incluindo todo o conteúdo do arquivo.
+Restaure somente alguns agentes com `mestrion restore --agents claude,codex <arquivo>`; as skills compartilhadas são incluídas automaticamente. Sem `--agents`, a restauração continua incluindo todo o conteúdo do arquivo. Execute `mestrion verify <arquivo>` para validar estrutura, totais do manifesto e hashes SHA-256 por arquivo sem extrair.
 
 ![Demo automática de backup e restauração](docs/media/demo-backup.gif)
 
@@ -82,6 +82,7 @@ Fontes das demos e GIFs gerados ficam em [`docs/media/`](docs/media/).
 |---|---|---|
 | Backup | `msn bk` | `mestrion backup` |
 | Restauração | `msn rs <arquivo>` | `mestrion restore <arquivo>` |
+| Verificar arquivo | `msn verify <arquivo>` | `mestrion verify <arquivo>` |
 | Diagnóstico dos agentes | `msn doctor --acp` | `mestrion doctor --acp` |
 | Claude Code | `msn cc` | `mestrion --agent claude` |
 | Codex | `msn cx` | `mestrion --agent codex` |
@@ -137,7 +138,7 @@ Ao iniciar, a TUI verifica o GitHub em segundo plano e baixa e instala automatic
 
 Consulte [backup e restauração](docs/backup.md), [skills](docs/skills.md), [atalhos e completion](docs/keybindings.md), [solução de problemas](docs/troubleshooting.pt-BR.md) e [segurança e privacidade](docs/security.md).
 
-Arquivos no formato `mestrion-backup/v1`, inclusive os criados por versões anteriores como a v0.6.1, continuam compatíveis para inspeção e restauração. O campo da versão do Mestrion no manifesto é apenas informativo; formatos incompatíveis no futuro usarão um novo identificador. Os testes de restauração e caminhos são executados no Linux, macOS e Windows; veja a [política de compatibilidade](docs/backup.md#backup-format-compatibility).
+Arquivos no formato `mestrion-backup/v2` incluem hashes SHA-256 por arquivo e podem ser validados com `mestrion verify`. Arquivos no formato `mestrion-backup/v1`, inclusive os criados por versões anteriores como a v0.6.1, continuam compatíveis para inspeção, verificação e restauração. O campo da versão do Mestrion no manifesto é apenas informativo; formatos incompatíveis no futuro usarão um novo identificador. Os testes de restauração e caminhos são executados no Linux, macOS e Windows; veja a [política de compatibilidade](docs/backup.md#backup-format-compatibility).
 
 **Resumo de segurança:** o Mestrion grava os arquivos localmente com permissão `0600`; arquivos de autenticação ficam de fora, a menos que `--include-auth` seja solicitado. O Mestrion não envia arquivos de backup nem contata provedores durante backup/restore. A restauração valida caminhos e destinos de symlinks antes de gravar. Se você optar por transferir contexto ao trocar de agente, o resumo exato exibido na prévia será enviado ao provedor do novo agente e poderá conter informações sensíveis.
 
