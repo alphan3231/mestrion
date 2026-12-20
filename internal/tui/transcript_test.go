@@ -25,6 +25,9 @@ func TestAgentChunksMergeAndFinalize(t *testing.T) {
 	if len(tr.entries) != 1 || tr.entries[0].text != "Ola **mundo**" {
 		t.Fatalf("entries = %+v", tr.entries)
 	}
+	if out := tr.render(); !strings.Contains(out, "**mundo**") {
+		t.Errorf("streaming text should render without parsing incomplete markdown: %q", out)
+	}
 	tr.finalize()
 	if out := tr.render(); !strings.Contains(out, "mundo") || strings.Contains(out, "**") {
 		t.Errorf("markdown not rendered: %q", out)
